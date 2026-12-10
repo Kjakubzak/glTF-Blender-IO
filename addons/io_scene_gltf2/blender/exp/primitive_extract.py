@@ -445,7 +445,10 @@ class PrimitiveCreator:
         warning_already_displayed = False
         warning_already_displayed_vc_nodetree = False
         for material_idx in self.prim_indices.keys():
-            base_material, material_info = get_base_material(material_idx, self.materials, self.export_settings)
+
+            self.material_idxs_using_vc[int(material_idx)] = []
+
+            _, base_material, material_info = get_base_material(material_idx, self.materials, self.export_settings)
 
             # UVMaps
             self.uvmap_attribute_list = list(
@@ -575,10 +578,12 @@ class PrimitiveCreator:
                                     'gltf_name': 'COLOR_' + str(self.vc_infos_index),
                                     'forced': False
                                 })
-                                self.material_idxs_using_vc[material_idx] = 'COLOR_' + str(self.vc_infos_index)
+                                self.material_idxs_using_vc[int(material_idx)].append(
+                                    'COLOR_' + str(self.vc_infos_index))
                                 self.vc_infos_index += 1
                             else:
-                                self.material_idxs_using_vc[material_idx] = materials_use_vc
+                                self.material_idxs_using_vc[int(material_idx)].append(
+                                    'COLOR_' + str(self.vc_infos_index - 1))
                                 pass  # Using the same Vertex Color
 
                     elif base_material is not None and self.export_settings['gltf_vertex_color'] == "MATERIAL":
@@ -604,6 +609,13 @@ class PrimitiveCreator:
                             self.export_settings['gltf_vertex_color_name']) != -1 else None
                         vc_alpha_name = self.export_settings['gltf_vertex_color_name'] if self.blender_mesh.color_attributes.find(
                             self.export_settings['gltf_vertex_color_name']) != -1 else None
+
+                    elif self.export_settings['gltf_vertex_color'] == "ACTIVE":
+                        # Even if we have something in node tree (or not), we need to use the active Vertex Color
+                        # So force the active Vertex Color, whatever we have in node tree
+                        if self.blender_mesh.color_attributes.render_color_index != -1:
+                            vc_color_name = self.blender_mesh.color_attributes[self.blender_mesh.color_attributes.render_color_index].name
+                            vc_alpha_name = self.blender_mesh.color_attributes[self.blender_mesh.color_attributes.render_color_index].name
 
                     else:
                         if material_info['vc_info']['color_type'] == "name":
@@ -645,11 +657,12 @@ class PrimitiveCreator:
                                 'gltf_name': 'COLOR_' + str(self.vc_infos_index),
                                 'forced': False
                             })
-                            self.material_idxs_using_vc[material_idx] = 'COLOR_' + str(self.vc_infos_index)
+                            self.material_idxs_using_vc[int(material_idx)].append('COLOR_' + str(self.vc_infos_index))
                             self.vc_infos_index += 1
 
                         else:
-                            self.material_idxs_using_vc[material_idx] = materials_use_vc
+                            self.material_idxs_using_vc[int(material_idx)].append(
+                                'COLOR_' + str(self.vc_infos_index - 1))
                             pass  # Using the same Vertex Color
 
             ##### UDIM #####
@@ -828,7 +841,7 @@ class PrimitiveCreator:
                     })
                     # This fake Vertex Color will be used by all materials
                     for material_idx in self.prim_indices.keys():
-                        self.material_idxs_using_vc[material_idx] = 'COLOR_0'
+                        self.material_idxs_using_vc[int(material_idx)].append('COLOR_0')
                     self.vc_infos_index += 1
 
             # Now, loop on existing Vertex Color, and add the missing ones
@@ -846,7 +859,7 @@ class PrimitiveCreator:
                         })
                         # This Vertex Color will be used by all materials
                         for material_idx in self.prim_indices.keys():
-                            self.material_idxs_using_vc[material_idx] = 'COLOR_' + str(self.vc_infos_index)
+                            self.material_idxs_using_vc[int(material_idx)].append('COLOR_' + str(self.vc_infos_index))
                         self.vc_infos_index += 1
 
         # Now, we need to populate Vertex Color data
@@ -1300,7 +1313,7 @@ class PrimitiveCreator:
                 # We need to artificially set data to 1.0 for any dots that are
                 # corresponding to a material not using this Vertex Color
                 for material_idx, prim_info in self.prim_indices.items():
-                    if self.material_idxs_using_vc.get(material_idx) == vc['gltf_name']:
+                    if vc['gltf_name'] in self.material_idxs_using_vc.get(material_idx, []):
                         # This material is using this Vertex Color, so keep real values
                         continue
 
@@ -1566,12 +1579,21 @@ class PrimitiveCreator:
         joint_name_to_index = {joint.name: index for index, joint in enumerate(self.skin.joints)}
         group_to_joint = [joint_name_to_index.get(g.name) for g in self.blender_vertex_groups]
 
+        # Groups named after a bone that is not exported: group index -> nearest exported parent joint (or None)
+        excluded_groups = self.__get_excluded_bone_groups(group_to_joint, joint_name_to_index)
+        redistribute = self.export_settings.get('gltf_redistribute_excluded_weights', False)
+        excluded_vertices = 0
+        fully_excluded_vertices = 0
+        max_excluded_share = 0.0
+
         # List of (joint, weight) pairs for each vert
         self.vert_bones = []
         max_num_influences = 0
 
         for vertex in self.blender_mesh.vertices:
             bones = []
+            excluded_weight = 0.0
+            kept_weight = 0.0
             if vertex.groups:
                 for group_element in vertex.groups:
                     weight = group_element.weight
@@ -1582,8 +1604,24 @@ class PrimitiveCreator:
                     except Exception:
                         continue
                     if joint is None:
+                        if group_element.group in excluded_groups:
+                            excluded_weight += weight
+                            target = excluded_groups[group_element.group]
+                            if redistribute and target is not None:
+                                bones.append((target, weight))
                         continue
+                    kept_weight += weight
                     bones.append((joint, weight))
+            if excluded_weight > 0.0:
+                excluded_vertices += 1
+                max_excluded_share = max(max_excluded_share, excluded_weight / (excluded_weight + kept_weight))
+                if kept_weight == 0.0:
+                    fully_excluded_vertices += 1
+                if redistribute:
+                    merged = {}
+                    for joint, weight in bones:
+                        merged[joint] = merged.get(joint, 0.0) + weight
+                    bones = list(merged.items())
             bones.sort(key=lambda x: x[1], reverse=True)
             if not bones:
                 # Is not assign to any bone
@@ -1595,6 +1633,42 @@ class PrimitiveCreator:
 
         # How many joint sets do we need? 1 set = 4 influences
         self.num_joint_sets = (max_num_influences + 3) // 4
+
+        if excluded_vertices:
+            self.export_settings.setdefault('gltf_excluded_bone_weights', {})[self.blender_mesh.name] = {
+                'vertices': excluded_vertices,
+                'fully_excluded_vertices': fully_excluded_vertices,
+                'max_share': max_excluded_share,
+                'redistributed': redistribute,
+            }
+            if max_excluded_share > 1e-3:
+                self.export_settings['log'].warning(
+                    "Mesh '{}': {} vertices have skin weight on bones that are not exported "
+                    "(largest share {:.4f}, {} vertices with no other weight). {}".format(
+                        self.blender_mesh.name, excluded_vertices, max_excluded_share, fully_excluded_vertices,
+                        "This weight was given to the nearest exported parent bones." if redistribute else
+                        "This weight is dropped; see 'Redistribute Excluded Weights'."))
+
+    def __get_excluded_bone_groups(self, group_to_joint, joint_name_to_index):
+        excluded = {}
+        if self.armature is None or self.armature.type != 'ARMATURE':
+            return excluded
+        bones = self.armature.data.bones
+        for group_index, (group, joint) in enumerate(zip(self.blender_vertex_groups, group_to_joint)):
+            if joint is not None:
+                continue
+            bone = bones.get(group.name)
+            if bone is None:
+                continue  # Not a bone group: never a skin weight
+            target = None
+            parent = bone.parent
+            while parent is not None:
+                if parent.name in joint_name_to_index:
+                    target = joint_name_to_index[parent.name]
+                    break
+                parent = parent.parent
+            excluded[group_index] = target
+        return excluded
 
 ##################################### Set ###################################
     def set_function(self):
