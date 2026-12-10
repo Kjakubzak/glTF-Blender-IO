@@ -543,6 +543,53 @@ describe('Exporter', function () {
                 assert.deepStrictEqual(resolved.sad, [['browInnerUp', 1]]);
             });
 
+            it('exports expression suppressions', function () {
+                let gltfPath = path.resolve(outDirPath, '58_suppression.gltf');
+                const asset = JSON.parse(fs.readFileSync(gltfPath));
+                for (const ext of ['KHR_character', 'KHR_character_expression', 'KHR_character_expression_suppression']) {
+                    assert.ok(asset.extensionsUsed.includes(ext), ext);
+                    assert.ok(!(asset.extensionsRequired || []).includes(ext), ext);
+                }
+                const entries = asset.extensions.KHR_character_expression.expressions;
+                const index = Object.fromEntries(entries.map((e, i) => [e.name, i]));
+                const sup = name => (entries[index[name]].extensions.KHR_character_expression_suppression || {}).suppressions;
+                assert.deepStrictEqual(sup('eyeBlinkLeft'), [
+                    { target: index.eyeLookUpLeft, type: 'blend', amount: 0.8 },
+                    { target: index.mouthSmileLeft, type: 'block', amount: 0.5, threshold: 0.25 }]);
+                assert.deepStrictEqual(sup('jawOpen'), [{ target: index.mouthSmileLeft, type: 'ACME_expression_curve', amount: 0.3 }]);
+                assert.strictEqual(sup('eyeLookUpLeft'), undefined);
+                for (const e of entries) {
+                    for (const s of sup(e.name) || []) assert.ok(s.type !== 'blend' || s.threshold === undefined);
+                }
+            });
+
+            it('exports camera, look-at and visibility hints', function () {
+                let gltfPath = path.resolve(outDirPath, '59_hints.gltf');
+                const asset = JSON.parse(fs.readFileSync(gltfPath));
+                const hints = ['KHR_node_camera_hint', 'KHR_node_lookat_target', 'KHR_node_visibility_hint', 'KHR_mesh_primitive_visibility_hint'];
+                for (const ext of hints) {
+                    assert.ok(asset.extensionsUsed.includes(ext), ext);
+                    assert.ok(!(asset.extensionsRequired || []).includes(ext), ext);
+                }
+                const node = name => asset.nodes.find(n => n.name === name);
+                const ext = (n, name) => (n.extensions || {})[name];
+                const full = node('full_body'), portrait = node('portrait');
+                assert.strictEqual(full.camera, undefined);
+                assert.strictEqual(portrait.camera, undefined);
+                assert.strictEqual(ext(full, 'KHR_node_camera_hint').role, 'full_body');
+                assert.strictEqual(ext(portrait, 'KHR_node_camera_hint').role, 'portrait');
+                assert.strictEqual(asset.nodes[ext(portrait, 'KHR_node_camera_hint').targetNode].name, 'EyeTarget');
+                const persp = asset.cameras[ext(full, 'KHR_node_camera_hint').camera];
+                const ortho = asset.cameras[ext(portrait, 'KHR_node_camera_hint').camera];
+                assert.ok(Math.abs(persp.perspective.aspectRatio - 1) < 1e-5);
+                assert.ok(Math.abs(ortho.orthographic.xmag - ortho.orthographic.ymag) < 1e-6);
+                assert.deepStrictEqual(ext(node('EyeTarget'), 'KHR_node_lookat_target'), {});
+                assert.deepStrictEqual(ext(node('Helmet'), 'KHR_node_visibility_hint'), { roles: ['third_person', 'first_person'] });
+                const prims = asset.meshes[node('Body').mesh].primitives.filter(p => (p.extensions || {}).KHR_mesh_primitive_visibility_hint);
+                assert.strictEqual(prims.length, 1);
+                assert.strictEqual(asset.materials[prims[0].material].name, 'Hair');
+            });
+
             it('can export all collection instances', function () {
                 let gltfPath = path.resolve(outDirPath, '01_multiple_collection_instances.gltf');
                 const asset = JSON.parse(fs.readFileSync(gltfPath));
