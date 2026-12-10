@@ -324,6 +324,272 @@ describe('Exporter', function () {
                 assert.match(asset.asset.generator, /^Khronos glTF Blender I\/O v[0-9.]+\+khr_character\.[0-9a-f]{12}\.bl[0-9.]+$/);
             });
 
+            it('maps vrm1_humanoid roles for five skeleton conventions', function () {
+                const expected = {
+                    rigify: { hips: 'DEF-spine', spine: 'DEF-spine.001', head: 'DEF-spine.006', leftUpperArm: 'DEF-upper_arm.L', rightHand: 'DEF-hand.R', leftLowerLeg: 'DEF-shin.L', leftIndexDistal: 'DEF-f_index.03.L' },
+                    mixamo: { hips: 'mixamorig:Hips', upperChest: 'mixamorig:Spine2', head: 'mixamorig:Head', leftUpperArm: 'mixamorig:LeftArm', rightLowerLeg: 'mixamorig:RightLeg', leftLittleDistal: 'mixamorig:LeftHandPinky3' },
+                    maya_jnt: { hips: 'Hips_jnt', chest: 'Spine2_jnt', leftShoulder: 'L_Clavicle_jnt', leftLowerArm: 'L_Elbow_jnt', rightFoot: 'R_Ankle_jnt' },
+                    cartoon3finger: { hips: 'pelvis', chest: 'chest', leftUpperArm: 'arm_upper.l', rightThumbDistal: 'thumb_02.r', leftMiddleProximal: 'middle_01.l' },
+                    clavicle_chain: { leftShoulder: 'clavicle_l', leftUpperArm: 'shoulder_l', rightLowerArm: 'elbow_r', rightHand: 'wrist_r', leftLittleDistal: 'finger_c_03_l' },
+                };
+                const required = ['hips', 'spine', 'head', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
+                    'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightUpperArm', 'rightLowerArm', 'rightHand'];
+                for (const rig of Object.keys(expected)) {
+                    let gltfPath = path.resolve(outDirPath, '53_skelmap_' + rig + '.gltf');
+                    const asset = JSON.parse(fs.readFileSync(gltfPath));
+                    assert.ok(asset.extensionsUsed.includes('KHR_character_skeleton_mapping'));
+                    assert.ok(asset.extensionsUsed.includes('KHR_character'));
+                    const roles = asset.extensions.KHR_character_skeleton_mapping.skeletalRigMappings.vrm1_humanoid;
+                    for (const r of required) assert.ok(roles[r] !== undefined, rig + ' ' + r);
+                    const nodes = Object.values(roles).map(a => a.node);
+                    assert.strictEqual(new Set(nodes).size, nodes.length, rig + ' unique nodes');
+                    for (const [r, n] of Object.entries(expected[rig])) assert.strictEqual(asset.nodes[roles[r].node].name, n, rig + ' ' + r);
+                }
+            });
+
+            it('exports t_pose and a_pose reference poses last', function () {
+                let gltfPath = path.resolve(outDirPath, '54_refpose.gltf');
+                const asset = JSON.parse(fs.readFileSync(gltfPath));
+                const bufferCache = {};
+                assert.ok(asset.extensionsUsed.includes('KHR_character_reference_pose'));
+                assert.ok(!(asset.extensionsRequired || []).includes('KHR_character_reference_pose'));
+                assert.deepStrictEqual(asset.animations.map(a => a.name), ['clip', 't_pose', 'a_pose']);
+                assert.strictEqual(asset.animations[0].extensions, undefined);
+
+                const nodeIndex = name => asset.nodes.findIndex(n => n.name === name);
+                const parent = {};
+                asset.nodes.forEach((n, i) => (n.children || []).forEach(c => { parent[c] = i; }));
+                const mul = (a, b) => {
+                    const r = new Array(16).fill(0);
+                    for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) for (let k = 0; k < 4; k++) r[c * 4 + rr] += a[k * 4 + rr] * b[c * 4 + k];
+                    return r;
+                };
+                const trs = (t, q, s) => {
+                    const [x, y, z, w] = q;
+                    return [
+                        (1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0,
+                        2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0,
+                        2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0,
+                        t[0], t[1], t[2], 1];
+                };
+                const worldPositions = animation => {
+                    const local = asset.nodes.map(n => ({ translation: n.translation || [0, 0, 0], rotation: n.rotation || [0, 0, 0, 1], scale: n.scale || [1, 1, 1] }));
+                    if (animation) {
+                        for (const ch of animation.channels) {
+                            const sampler = animation.samplers[ch.sampler];
+                            assert.strictEqual(asset.accessors[sampler.input].count, 1);
+                            assert.ok(['translation', 'rotation', 'scale'].includes(ch.target.path));
+                            const value = getAccessorData(gltfPath, asset, sampler.output, bufferCache);
+                            if (ch.target.path === 'rotation') assert.ok(Math.abs(Math.hypot(...value) - 1) < 1e-5);
+                            local[ch.target.node][ch.target.path] = value;
+                        }
+                    }
+                    const world = {};
+                    const get = i => {
+                        if (world[i] === undefined) {
+                            const m = trs(local[i].translation, local[i].rotation, local[i].scale);
+                            world[i] = parent[i] === undefined ? m : mul(get(parent[i]), m);
+                        }
+                        return world[i];
+                    };
+                    return name => { const m = get(nodeIndex(name)); return [m[12], m[13], m[14]]; };
+                };
+                const angle = (p, q, want) => {
+                    const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+                    const c = (d[0] * want[0] + d[1] * want[1] + d[2] * want[2]) / (Math.hypot(...d) * Math.hypot(...want));
+                    return Math.acos(Math.min(1, Math.max(-1, c))) * 180 / Math.PI;
+                };
+                const m = 'mixamorig:';
+                const tPose = asset.animations[1];
+                const aPose = asset.animations[2];
+                assert.deepStrictEqual(tPose.extensions.KHR_character_reference_pose, { poseType: 't_pose' });
+                assert.deepStrictEqual(aPose.extensions.KHR_character_reference_pose, { poseType: 'a_pose' });
+                const t = worldPositions(tPose);
+                for (const [side, x] of [['Left', 1], ['Right', -1]]) {
+                    assert.ok(angle(t(m + side + 'Arm'), t(m + side + 'ForeArm'), [x, 0, 0]) < 2, side + ' upper arm');
+                    assert.ok(angle(t(m + side + 'ForeArm'), t(m + side + 'Hand'), [x, 0, 0]) < 2, side + ' lower arm');
+                    assert.ok(angle(t(m + side + 'HandIndex1'), t(m + side + 'HandIndex2'), [x, 0, 0]) < 3, side + ' index');
+                    assert.ok(angle(t(m + side + 'HandIndex3'), t(m + side + 'HandIndex4'), [x, 0, 0]) < 3, side + ' index tip');
+                    assert.ok(angle(t(m + side + 'HandPinky3'), t(m + side + 'HandPinky4'), [x, 0, 0]) < 3, side + ' little tip');
+                    assert.ok(angle(t(m + side + 'HandThumb2'), t(m + side + 'HandThumb3'), [x, 0, 1]) < 3, side + ' thumb');
+                    assert.ok(angle(t(m + side + 'UpLeg'), t(m + side + 'Leg'), [0, -1, 0]) < 2, side + ' upper leg');
+                }
+                const a = worldPositions(aPose);
+                const rest = worldPositions(null);
+                for (const name of ['Arm', 'ForeArm', 'Hand', 'HandIndex2']) {
+                    const p = a(m + 'Left' + name), q = rest(m + 'Left' + name);
+                    assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 1e-5, name);
+                }
+            });
+
+            it('exports shape-key expressions across meshes', function () {
+                let gltfPath = path.resolve(outDirPath, '55_expr_multimesh.gltf');
+                const asset = JSON.parse(fs.readFileSync(gltfPath));
+                const bufferCache = {};
+                for (const name of ['KHR_character', 'KHR_character_expression', 'KHR_character_expression_morphtarget']) {
+                    assert.ok(asset.extensionsUsed.includes(name), name);
+                    assert.ok(!(asset.extensionsRequired || []).includes(name), name);
+                }
+                const entries = asset.extensions.KHR_character_expression.expressions;
+                assert.deepStrictEqual(entries.map(e => e.name), ['eyeBlinkLeft', 'jawOpen', 'mouthSmileLeft', 'tongueOut', 'smileHalf']);
+                const peaks = {};
+                for (const entry of entries) {
+                    const animation = asset.animations[entry.animation];
+                    assert.strictEqual(animation.name, entry.name);
+                    assert.deepStrictEqual(entry.extensions.KHR_character_expression_morphtarget.channels, animation.channels.map((c, i) => i));
+                    peaks[entry.name] = {};
+                    for (const ch of animation.channels) {
+                        assert.strictEqual(ch.target.path, 'weights');
+                        const sampler = animation.samplers[ch.sampler];
+                        assert.deepStrictEqual(getAccessorData(gltfPath, asset, sampler.input, bufferCache), [0, 1]);
+                        const values = getAccessorData(gltfPath, asset, sampler.output, bufferCache);
+                        const n = values.length / 2;
+                        assert.strictEqual(n, asset.meshes[asset.nodes[ch.target.node].mesh].primitives[0].targets.length);
+                        peaks[entry.name][asset.nodes[ch.target.node].name] = values.slice(n).map((v, i) => Math.round((v - values[i]) * 1000) / 1000);
+                    }
+                }
+                assert.deepStrictEqual(peaks.jawOpen, { Face: [1, 0, 0], Teeth: [1], Tongue: [1, 0] });
+                assert.deepStrictEqual(peaks.tongueOut, { Tongue: [0, 1] });
+                assert.deepStrictEqual(peaks.smileHalf, { Face: [0, 0.5, 0] });
+            });
+
+            it('exports joint, captured and head-frame expressions', function () {
+                const load = name => {
+                    const gltfPath = path.resolve(outDirPath, name + '.gltf');
+                    const bufferCache = {};  // keyed by buffer index, so one per file
+                    const asset = JSON.parse(fs.readFileSync(gltfPath));
+                    for (const ext of ['KHR_character', 'KHR_character_expression', 'KHR_character_expression_joint']) {
+                        assert.ok(asset.extensionsUsed.includes(ext), name + ' ' + ext);
+                        assert.ok(!(asset.extensionsRequired || []).includes(ext), name + ' ' + ext);
+                    }
+                    const data = accessor => getAccessorData(gltfPath, asset, accessor, bufferCache);
+                    const entry = asset.extensions.KHR_character_expression.expressions[0];
+                    const animation = asset.animations[entry.animation];
+                    for (const ch of animation.channels) {
+                        const times = data(animation.samplers[ch.sampler].input);
+                        assert.ok(times.length >= 2 && Math.abs(times[0]) < 1e-6 && Math.abs(times[times.length - 1] - 1) < 1e-5, name);
+                    }
+                    return { asset, data, entry, animation };
+                };
+                const nodeName = (asset, ch) => asset.nodes[ch.target.node].name;
+
+                let { asset, data, entry, animation } = load('56_expr_joint');
+                assert.deepStrictEqual(asset.animations.map(a => a.name), ['clip', 'nod']);
+                assert.deepStrictEqual(entry.extensions, { KHR_character_expression_joint: { channels: [0] } });
+                assert.deepStrictEqual(animation.channels.map(c => [nodeName(asset, c), c.target.path]), [['mixamorig:Head', 'rotation']]);
+
+                ({ asset, data, entry, animation } = load('56b_expr_from_control'));
+                const joint = entry.extensions.KHR_character_expression_joint.channels;
+                const morph = entry.extensions.KHR_character_expression_morphtarget.channels;
+                assert.deepStrictEqual([...joint, ...morph].sort(), animation.channels.map((c, i) => i));
+                assert.ok(joint.some(i => nodeName(asset, animation.channels[i]) === 'mixamorig:Head'));
+                assert.strictEqual(morph.length, 1);
+                const weights = data(animation.samplers[animation.channels[morph[0]].sampler].output);
+                assert.ok(Math.abs(weights[0] - 0.2) < 1e-4, 't = 0 equals the neutral');
+                assert.ok(Math.abs(weights[weights.length - 2] - 1.0) < 1e-4, 'peak');
+
+                ({ asset, data, entry, animation } = load('56c_expr_headframe'));
+                const parent = {};
+                asset.nodes.forEach((n, i) => (n.children || []).forEach(c => { parent[c] = i; }));
+                const rotate = (q, v) => {
+                    const [x, y, z, w] = q;
+                    const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+                    return [v[0] + w * t[0] + (y * t[2] - z * t[1]), v[1] + w * t[1] + (z * t[0] - x * t[2]), v[2] + w * t[2] + (x * t[1] - y * t[0])];
+                };
+                const worldPos = (index, rotations) => {
+                    let p = [0, 0, 0];
+                    for (let i = index; i !== undefined; i = parent[i]) {
+                        const n = asset.nodes[i];
+                        p = rotate(rotations[i] || n.rotation || [0, 0, 0, 1], p);
+                        const t = n.translation || [0, 0, 0];
+                        p = [p[0] + t[0], p[1] + t[1], p[2] + t[2]];
+                    }
+                    return p;
+                };
+                const peak = {};
+                for (const ch of animation.channels) {
+                    if (ch.target.path !== 'rotation') continue;
+                    const v = data(animation.samplers[ch.sampler].output);
+                    peak[ch.target.node] = v.slice(v.length - 4);
+                }
+                for (const side of ['L', 'R']) {
+                    const tip = asset.nodes.findIndex(n => n.name === 'eyeTip.' + side);
+                    const before = worldPos(tip, {});
+                    const after = worldPos(tip, peak);
+                    assert.ok(after[0] - before[0] > 0.0035, side + ' moves toward character-left');
+                    assert.ok(Math.abs(after[1] - before[1]) < 0.002, side + ' stays level');
+                }
+            });
+
+            it('exports a vrm1_expressions mapping set', function () {
+                let gltfPath = path.resolve(outDirPath, '57_mapping.gltf');
+                const asset = JSON.parse(fs.readFileSync(gltfPath));
+                for (const ext of ['KHR_character', 'KHR_character_expression', 'KHR_character_expression_mapping']) {
+                    assert.ok(asset.extensionsUsed.includes(ext), ext);
+                    assert.ok(!(asset.extensionsRequired || []).includes(ext), ext);
+                }
+                const names = asset.extensions.KHR_character_expression.expressions.map(e => e.name);
+                const sets = asset.extensions.KHR_character_expression_mapping.expressionSetMappings;
+                assert.deepStrictEqual(Object.keys(sets), ['vrm1_expressions']);
+                const resolved = {};
+                for (const [input, entries] of Object.entries(sets.vrm1_expressions)) {
+                    resolved[input] = entries.map(e => [names[e.source], e.weight]);
+                }
+                assert.deepStrictEqual(resolved.aa, [['jawOpen', 1]]);
+                assert.deepStrictEqual(resolved.happy, [['mouthSmileLeft', 1], ['mouthSmileRight', 1]]);
+                assert.deepStrictEqual(resolved.blink, [['eyeBlinkLeft', 1], ['eyeBlinkRight', 1]]);
+                assert.deepStrictEqual(resolved.blinkRight, [['eyeBlinkRight', 1]]);
+                assert.deepStrictEqual(resolved.ou, [['mouthPucker', 1], ['jawOpen', 0.2]]);
+                assert.deepStrictEqual(resolved.sad, [['browInnerUp', 1]]);
+            });
+
+            it('exports expression suppressions', function () {
+                let gltfPath = path.resolve(outDirPath, '58_suppression.gltf');
+                const asset = JSON.parse(fs.readFileSync(gltfPath));
+                for (const ext of ['KHR_character', 'KHR_character_expression', 'KHR_character_expression_suppression']) {
+                    assert.ok(asset.extensionsUsed.includes(ext), ext);
+                    assert.ok(!(asset.extensionsRequired || []).includes(ext), ext);
+                }
+                const entries = asset.extensions.KHR_character_expression.expressions;
+                const index = Object.fromEntries(entries.map((e, i) => [e.name, i]));
+                const sup = name => (entries[index[name]].extensions.KHR_character_expression_suppression || {}).suppressions;
+                assert.deepStrictEqual(sup('eyeBlinkLeft'), [
+                    { target: index.eyeLookUpLeft, type: 'blend', amount: 0.8 },
+                    { target: index.mouthSmileLeft, type: 'block', amount: 0.5, threshold: 0.25 }]);
+                assert.deepStrictEqual(sup('jawOpen'), [{ target: index.mouthSmileLeft, type: 'ACME_expression_curve', amount: 0.3 }]);
+                assert.strictEqual(sup('eyeLookUpLeft'), undefined);
+                for (const e of entries) {
+                    for (const s of sup(e.name) || []) assert.ok(s.type !== 'blend' || s.threshold === undefined);
+                }
+            });
+
+            it('exports camera, look-at and visibility hints', function () {
+                let gltfPath = path.resolve(outDirPath, '59_hints.gltf');
+                const asset = JSON.parse(fs.readFileSync(gltfPath));
+                const hints = ['KHR_node_camera_hint', 'KHR_node_lookat_target', 'KHR_node_visibility_hint', 'KHR_mesh_primitive_visibility_hint'];
+                for (const ext of hints) {
+                    assert.ok(asset.extensionsUsed.includes(ext), ext);
+                    assert.ok(!(asset.extensionsRequired || []).includes(ext), ext);
+                }
+                const node = name => asset.nodes.find(n => n.name === name);
+                const ext = (n, name) => (n.extensions || {})[name];
+                const full = node('full_body'), portrait = node('portrait');
+                assert.strictEqual(full.camera, undefined);
+                assert.strictEqual(portrait.camera, undefined);
+                assert.strictEqual(ext(full, 'KHR_node_camera_hint').role, 'full_body');
+                assert.strictEqual(ext(portrait, 'KHR_node_camera_hint').role, 'portrait');
+                assert.strictEqual(asset.nodes[ext(portrait, 'KHR_node_camera_hint').targetNode].name, 'EyeTarget');
+                const persp = asset.cameras[ext(full, 'KHR_node_camera_hint').camera];
+                const ortho = asset.cameras[ext(portrait, 'KHR_node_camera_hint').camera];
+                assert.ok(Math.abs(persp.perspective.aspectRatio - 1) < 1e-5);
+                assert.ok(Math.abs(ortho.orthographic.xmag - ortho.orthographic.ymag) < 1e-6);
+                assert.deepStrictEqual(ext(node('EyeTarget'), 'KHR_node_lookat_target'), {});
+                assert.deepStrictEqual(ext(node('Helmet'), 'KHR_node_visibility_hint'), { roles: ['third_person', 'first_person'] });
+                const prims = asset.meshes[node('Body').mesh].primitives.filter(p => (p.extensions || {}).KHR_mesh_primitive_visibility_hint);
+                assert.strictEqual(prims.length, 1);
+                assert.strictEqual(asset.materials[prims[0].material].name, 'Hair');
+            });
+
             it('can export all collection instances', function () {
                 let gltfPath = path.resolve(outDirPath, '01_multiple_collection_instances.gltf');
                 const asset = JSON.parse(fs.readFileSync(gltfPath));

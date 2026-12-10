@@ -26,7 +26,8 @@ def _is_armature(_self, obj):
 
 class KHR_CharacterShapeKeyWeight(bpy.types.PropertyGroup):
     key_name: StringProperty(name='Shape Key', description='Shape key name, matched on every exported mesh')
-    weight: FloatProperty(name='Weight', default=1.0, min=0.0, max=1.0)
+    # no hard limits: morph weights are unbounded in glTF and KHR_character_expression forbids clamping
+    weight: FloatProperty(name='Weight', default=1.0, soft_min=-1.0, soft_max=1.0)
     object: PointerProperty(name='Object', type=bpy.types.Object,
                             description='Restrict to this mesh object (empty: every mesh with the shape key)')
 
@@ -101,12 +102,16 @@ class KHR_CharacterReferencePose(bpy.types.PropertyGroup):
                                                      ('i_pose', 'I-Pose', ''), ('CUSTOM', 'Custom', '')),
                             default='t_pose')
     custom_pose_type: StringProperty(name='Custom Pose Type', description='Vendor-qualified label')
+    armature: PointerProperty(name='Armature', type=bpy.types.Object, poll=_is_armature,
+                              description='Armature this reference pose was made for (re-runs replace only its own)')
 
 
 class KHR_CharacterCameraHint(bpy.types.PropertyGroup):
     enabled: BoolProperty(name='Camera Hint', default=False)
     role: StringProperty(name='Role', default='default_view')
     target: PointerProperty(name='Target', type=bpy.types.Object)
+    target_bone: StringProperty(name='Target Bone',
+                                description='Bone of the target armature whose joint node is the subject point')
     label: StringProperty(name='Label')
     keep_core_camera: BoolProperty(name='Keep Core Camera', default=False,
                                    description='Also keep the camera on the node (node.camera)')
