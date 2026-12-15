@@ -12,16 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# I0: the top-level KHR_character marker, an empty object kept through gltf_allowed_empty_extensions.
+# I0: the KHR_character designation. It is a listing in extensionsUsed with no extension object
+# (KhronosGroup glTF pull request 2512 at d854c22f), kept through
+# gltf_declaration_only_extensions.
 
 from ...com import khr_character as khr
-from ....io.com.gltf2_io_extensions import Extension
 
 
 def root(ctx, gltf):
-    gltf.extensions[khr.KHR_CHARACTER] = Extension(khr.KHR_CHARACTER, {}, False)
+    ctx.declare(khr.KHR_CHARACTER)
 
 
 def validate(ctx, gltf):
     if khr.KHR_CHARACTER in (gltf.extensions_required or []):
         ctx.error('marker', 'KHR_character is not written to extensionsRequired by this exporter')
+    if khr.KHR_CHARACTER in (gltf.extensions or {}):
+        ctx.error('marker', 'KHR_character defines no extension object; it is only listed in extensionsUsed')

@@ -27,6 +27,6 @@ for ob in list(bpy.data.objects):
     bpy.data.objects.remove(ob)
 bpy.ops.mesh.primitive_cube_add(size=1.0)
 bpy.context.active_object.name = "Cube"
-bpy.context.scene["glTF2ExportSettings"] = {"export_allowed_empty_extensions": "KHR_character"}
+bpy.context.scene["glTF2ExportSettings"] = {"export_allowed_empty_extensions": "EXT_test_allowed_empty"}
 # Write only the scene and its dependencies: no window manager or file browser state.
 bpy.data.libraries.write(out, {bpy.context.scene}, path_remap="NONE", fake_user=False, compress=False)

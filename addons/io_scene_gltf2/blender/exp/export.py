@@ -379,17 +379,20 @@ def __detect_animated_extensions(obj, export_settings):
 
 
 def __manage_extension_declaration(json, export_settings):
+    # Declaration-only extensions have no object to mark them as needed, so they are kept by name.
+    keep = export_settings['gltf_need_to_keep_extension_declaration'] + \
+        export_settings.get('gltf_declaration_only_extensions', [])
     if 'extensionsUsed' in json.keys():
         new_ext_used = []
         for ext in json['extensionsUsed']:
-            if ext not in export_settings['gltf_need_to_keep_extension_declaration']:
+            if ext not in keep:
                 continue
             new_ext_used.append(ext)
         json['extensionsUsed'] = new_ext_used
     if 'extensionsRequired' in json.keys():
         new_ext_required = []
         for ext in json['extensionsRequired']:
-            if ext not in export_settings['gltf_need_to_keep_extension_declaration']:
+            if ext not in keep:
                 continue
             new_ext_required.append(ext)
         json['extensionsRequired'] = new_ext_required

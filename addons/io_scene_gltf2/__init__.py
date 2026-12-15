@@ -1084,6 +1084,17 @@ class ExportGLTF2_Base(ConvertGLTF2_Base):
         options={'HIDDEN'},
     )
 
+    export_declaration_only_extensions: StringProperty(
+        name='Declaration-Only Extensions',
+        description=(
+            'Comma-separated extension names that are kept in extensionsUsed (and extensionsRequired) '
+            'without an extension object. User extensions can also append to '
+            "export_settings['gltf_declaration_only_extensions'] in pre_export_hook"
+        ),
+        default='',
+        options={'HIDDEN'},
+    )
+
     export_khr_character: BoolProperty(
         name='KHR_character',
         description=(
@@ -1380,6 +1391,8 @@ class ExportGLTF2_Base(ConvertGLTF2_Base):
 
         export_settings['gltf_allowed_empty_extensions'] = [
             name.strip() for name in self.export_allowed_empty_extensions.split(',') if name.strip()]
+        export_settings['gltf_declaration_only_extensions'] = [
+            name.strip() for name in self.export_declaration_only_extensions.split(',') if name.strip()]
 
         export_settings['gltf_khr_character'] = self.export_khr_character
         export_settings['gltf_khr_strict'] = self.export_khr_strict

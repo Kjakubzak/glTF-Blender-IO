@@ -139,7 +139,8 @@ class Export(unittest.TestCase):
         bones, _ = rigs.mixamo()
         rigs.build_armature(bones)
         g = u.Glb(u.export('skelmap_none', export_khr_character=True))
-        self.assertNotIn('KHR_character_skeleton_mapping', g.json['extensions'])
+        self.assertNotIn('KHR_character_skeleton_mapping', g.json.get('extensions', {}))
+        self.assertIn('KHR_character', g.json['extensionsUsed'])
 
 
 if __name__ == '__main__':

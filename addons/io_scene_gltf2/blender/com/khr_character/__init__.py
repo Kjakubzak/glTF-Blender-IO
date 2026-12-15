@@ -13,7 +13,7 @@
 # limitations under the License.
 
 # KHR_character family support shared by export and import (draft extensions,
-# KhronosGroup glTF pull request 2512 at 7ab5368a).
+# KhronosGroup glTF pull request 2512 at d854c22f).
 
 KHR_CHARACTER = 'KHR_character'
 SKELETON_MAPPING = 'KHR_character_skeleton_mapping'
@@ -32,7 +32,7 @@ PRIMITIVE_VISIBILITY_HINT = 'KHR_mesh_primitive_visibility_hint'
 HINT_EXTENSIONS = (CAMERA_HINT, NODE_VISIBILITY_HINT, PRIMITIVE_VISIBILITY_HINT)
 
 # Extensions whose empty object ({}) is meaningful
-EMPTY_ALLOWED = (KHR_CHARACTER, LOOKAT_TARGET)
+EMPTY_ALLOWED = (LOOKAT_TARGET,)
 
 # Blender properties registered by this package. They are authoring data and must never be
 # exported as extras (see blender/com/extras.py BLACK_LIST).
