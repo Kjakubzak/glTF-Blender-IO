@@ -314,6 +314,16 @@ describe('Exporter', function () {
                 assert.ok(!asset.extensionsUsed.includes('EXT_test_not_allowed'));
             });
 
+            it('keeps declaration-only extensions without an object', function () {
+                let gltfPath = path.resolve(outDirPath, '60_declaration_only_hook.gltf');
+                const asset = JSON.parse(fs.readFileSync(gltfPath));
+
+                assert.ok(asset.extensionsUsed.includes('EXT_test_declaration_only'));
+                assert.ok(!(asset.extensionsRequired || []).includes('EXT_test_declaration_only'));
+                assert.strictEqual(asset.extensions, undefined);
+                assert.ok(!asset.extensionsUsed.includes('EXT_test_not_declaration_only'));
+            });
+
             it('writes the KHR_character marker', function () {
                 let gltfPath = path.resolve(outDirPath, '52_khr_marker.gltf');
                 const asset = JSON.parse(fs.readFileSync(gltfPath));

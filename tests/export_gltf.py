@@ -33,7 +33,7 @@ try:
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
     settings = dict(bpy.context.scene.get('glTF2ExportSettings', {}))
-    if settings.get('export_allowed_empty_extensions'):
+    if settings.get('export_allowed_empty_extensions') or settings.get('export_declaration_only_extensions'):
         # Test-only user extension, see gltf_test_user_extension.py
         import addon_utils
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
