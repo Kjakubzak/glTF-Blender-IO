@@ -13,7 +13,7 @@
 # limitations under the License.
 
 # KHR_character family support shared by export and import (draft extensions,
-# KhronosGroup glTF pull request 2512 at 7ab5368a).
+# KhronosGroup glTF pull request 2512 at d854c22f).
 
 KHR_CHARACTER = 'KHR_character'
 SKELETON_MAPPING = 'KHR_character_skeleton_mapping'

@@ -13,7 +13,7 @@
 # limitations under the License.
 
 # I0: the KHR_character designation. It is a listing in extensionsUsed with no extension object
-# (Kjakubzak/glTF kjakubzak/avatar_ext, listing-only change), kept through
+# (KhronosGroup glTF pull request 2512 at d854c22f), kept through
 # gltf_declaration_only_extensions.
 
 from ...com import khr_character as khr
