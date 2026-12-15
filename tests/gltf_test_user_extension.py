@@ -17,8 +17,9 @@
 # saved export settings.
 # For every allowed name it adds an empty root extension, plus one empty
 # extension that is not allowed and must be stripped by the exporter.
-# For every declaration-only name it lists the name in extensionsUsed without an
-# object, plus one listed name that is not declaration-only and must be stripped.
+# For every declaration-only name it lists the name in extensionsUsed and
+# extensionsRequired without an object, plus one listed name that is not
+# declaration-only and must be stripped from both.
 
 bl_info = {
     "name": "glTF test user extension",
@@ -46,6 +47,8 @@ class glTF2ExportUserExtension:
             for name in declared + [NOT_DECLARATION_ONLY]:
                 if name not in gltf2_object.extensions_used:
                     gltf2_object.extensions_used.append(name)
+                if name not in gltf2_object.extensions_required:
+                    gltf2_object.extensions_required.append(name)
 
 
 def register():

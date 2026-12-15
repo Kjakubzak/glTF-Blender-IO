@@ -307,9 +307,10 @@ describe('Exporter', function () {
                 let gltfPath = path.resolve(outDirPath, '50_empty_extension_hook.gltf');
                 const asset = JSON.parse(fs.readFileSync(gltfPath));
 
-                assert.deepStrictEqual(asset.extensions['KHR_character'], {});
-                assert.ok(asset.extensionsUsed.includes('KHR_character'));
-                assert.ok(!(asset.extensionsRequired || []).includes('KHR_character'));
+                assert.deepStrictEqual(asset.extensions['EXT_test_allowed_empty'], {});
+                assert.ok(asset.extensionsUsed.includes('EXT_test_allowed_empty'));
+                assert.ok(!(asset.extensionsRequired || []).includes('EXT_test_allowed_empty'));
+                assert.strictEqual(asset.extensions['KHR_character'], undefined);
                 assert.strictEqual(asset.extensions['EXT_test_not_allowed'], undefined);
                 assert.ok(!asset.extensionsUsed.includes('EXT_test_not_allowed'));
             });
@@ -319,9 +320,10 @@ describe('Exporter', function () {
                 const asset = JSON.parse(fs.readFileSync(gltfPath));
 
                 assert.ok(asset.extensionsUsed.includes('EXT_test_declaration_only'));
-                assert.ok(!(asset.extensionsRequired || []).includes('EXT_test_declaration_only'));
+                assert.ok(asset.extensionsRequired.includes('EXT_test_declaration_only'));
                 assert.strictEqual(asset.extensions, undefined);
                 assert.ok(!asset.extensionsUsed.includes('EXT_test_not_declaration_only'));
+                assert.ok(!asset.extensionsRequired.includes('EXT_test_not_declaration_only'));
             });
 
             it('lists KHR_character without an extension object', function () {
