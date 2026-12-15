@@ -131,6 +131,11 @@ class KhrCharacterExportExtension:
             export_settings['gltf_allowed_empty_extensions'].extend(khr.EMPTY_ALLOWED)
         except Exception as e:
             export_settings['log'].warning('KHR_character: could not register empty extensions: {}'.format(e))
+        if 'gltf_declaration_only_extensions' in export_settings:
+            export_settings['gltf_declaration_only_extensions'].append(khr.KHR_CHARACTER)
+        else:
+            self.ctx.error('marker', 'this exporter has no gltf_declaration_only_extensions, '
+                           'so KHR_character would be dropped from extensionsUsed')
         self._run('pre_export')
         self._raise_if_errors('pre-export')
 

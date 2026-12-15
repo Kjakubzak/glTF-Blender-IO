@@ -26,11 +26,17 @@ class Marker(unittest.TestCase):
         u.clear_scene()
         bpy.ops.mesh.primitive_cube_add()
 
-    def test_marker_written_used_not_required(self):
+    def test_marker_listed_without_object(self):
         g = u.Glb(u.export('marker', export_khr_character=True))
-        self.assertEqual(g.json['extensions']['KHR_character'], {})
         self.assertIn('KHR_character', g.json['extensionsUsed'])
         self.assertNotIn('KHR_character', g.json.get('extensionsRequired', []))
+        self.assertNotIn('extensions', g.json)
+
+    def test_missing_declaration_only_support_is_an_error(self):
+        from io_scene_gltf2.blender.exp.khr_character import KhrCharacterExportExtension, ValidationError
+        settings = {'gltf_khr_strict': True, 'gltf_allowed_empty_extensions': []}
+        with self.assertRaisesRegex(ValidationError, 'gltf_declaration_only_extensions'):
+            KhrCharacterExportExtension().pre_export_hook(settings)
 
     def test_no_marker_when_option_off(self):
         g = u.Glb(u.export('no_marker'))

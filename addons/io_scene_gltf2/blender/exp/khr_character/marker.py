@@ -12,14 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# I0: the top-level KHR_character marker, an empty object kept through gltf_allowed_empty_extensions.
+# I0: the KHR_character designation. It is a listing in extensionsUsed with no extension object
+# (Kjakubzak/glTF kjakubzak/avatar_ext, listing-only change), kept through
+# gltf_declaration_only_extensions.
 
 from ...com import khr_character as khr
-from ....io.com.gltf2_io_extensions import Extension
 
 
 def root(ctx, gltf):
-    gltf.extensions[khr.KHR_CHARACTER] = Extension(khr.KHR_CHARACTER, {}, False)
+    ctx.declare(khr.KHR_CHARACTER)
 
 
 def validate(ctx, gltf):
