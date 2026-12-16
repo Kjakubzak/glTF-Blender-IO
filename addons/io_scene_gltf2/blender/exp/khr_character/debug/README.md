@@ -77,3 +77,13 @@ only while the armature is selected.
 | `report.py` | The JSON and HTML report writer |
 | `inspect.py` | The KHR Inspect sidebar, the prediction and the preview export |
 | `overlay.py` | The viewport overlay (draw handlers exist only while it is on) |
+
+## Tests
+
+From the root of a checkout, with only Blender installed:
+
+    blender -b --factory-startup --python tests/khr_character/run_tests.py
+
+The runner loads this checkout's add-on (not the one bundled with Blender) and stops if it cannot. The debug
+tests are `tests/khr_character/test_debug_*.py`. Optional cross-checks against the shared debug-tool folder run
+when `KHR_DEBUG_SHARED` (and, for the goldens, `KHR_DEBUG_SAMPLES`) are set; otherwise they are skipped.
