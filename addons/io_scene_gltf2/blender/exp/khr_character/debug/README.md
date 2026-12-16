@@ -30,6 +30,7 @@ Report**. Next to `<name>.glb` the export writes:
   **Exporter transforms** and **Policy and checks**.
 
 The report is written only when the export succeeds. To see failed rules in it, turn **Strict Validation** off.
+If the report itself cannot be written, the export still succeeds and the log says why.
 
 ## Debug UI
 
@@ -44,7 +45,9 @@ Widen the sidebar if the columns are cramped.
   data, without exporting.
 - **Run Preview Export** exports to a temporary file (deleted afterwards) with the report on and Strict
   Validation off, starting from your export settings, and fills the FILE column from that file: **FILE
-  (written HH:MM)**. Your export settings, your files and your undo history are not changed. **X** next to the
+  (written HH:MM)**. Your export settings, your files, the mode, the current frame and your undo history are
+  not changed, also when the preview fails; a saved export setting that is no longer valid is skipped with a
+  warning. **X** next to the
   button goes back to the prediction. A preview is forgotten when another file is opened.
 - The Policy section lists the exporter's rules with the spec line that leaves each open, whether it affects
   this scene, and the failed checks of the last preview.

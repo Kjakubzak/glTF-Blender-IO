@@ -143,16 +143,29 @@ def predict(scene):
             'nodeVisibilityHints': nvh, 'primitiveVisibilityHints': pvh}
 
 
+def _valid(p, value):
+    if p.type == 'BOOLEAN':
+        return isinstance(value, (bool, int))
+    if p.type == 'INT':
+        return isinstance(value, int) and not isinstance(value, bool)
+    if p.type == 'FLOAT':
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if p.type == 'STRING':
+        return isinstance(value, str)
+    return isinstance(value, str) and value in p.enum_items.keys()
+
+
 def _export_kwargs(context):
-    """Export options the user's next export would start from: the scene's remembered settings if any, else
-    the dialog's last-used values. Only plain values are copied."""
+    """(options, dropped names): the export options the user's next export would start from (the scene's
+    remembered settings if any, else the dialog's last-used values), plain values only. A remembered value the
+    operator no longer accepts is dropped on its own."""
     rna = bpy.ops.export_scene.gltf.get_rna_type()
     saved = context.scene.get('glTF2ExportSettings')
     source = saved.to_dict() if saved is not None else None
     last = context.window_manager.operator_properties_last('export_scene.gltf')
     skip = {'filepath', 'filter_glob', 'export_format', 'will_save_settings', 'gltf_export_id', 'export_khr_character',
             'export_khr_strict', 'export_khr_report', 'check_existing'}
-    out = {}
+    out, dropped = {}, []
     for p in rna.properties:
         name = p.identifier
         if name in skip or name == 'rna_type' or p.type not in {'BOOLEAN', 'INT', 'FLOAT', 'STRING', 'ENUM'}:
@@ -160,42 +173,70 @@ def _export_kwargs(context):
         if getattr(p, 'is_array', False) or getattr(p, 'is_enum_flag', False) or getattr(p, 'array_length', 0):
             continue
         if source is not None:
-            if name in source and isinstance(source[name], (bool, int, float, str)):
+            if name not in source:
+                continue
+            if _valid(p, source[name]):
                 out[name] = source[name]
+            else:
+                dropped.append(name)
         elif last is not None:
             out[name] = getattr(last, name)
-    return out
+    return out, dropped
+
+
+def _run_export(path, kwargs):
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_khr_character=True, export_khr_strict=False,
+                              export_khr_report=True, will_save_settings=False, gltf_export_id='khr_inspect_preview',
+                              **kwargs)
+
+
+_LAST_ERROR = []
+
+
+def last_error():
+    """Message of the last failed preview export, or None."""
+    return _LAST_ERROR[0] if _LAST_ERROR else None
 
 
 class KHR_OT_inspect_preview(bpy.types.Operator):
     """Export to a temporary file with the semantic report on and show what was written (FILE column).
-    Your export settings, files and undo history are not changed"""
+    Your export settings, files, mode, frame and undo history are not changed"""
     bl_idname = 'khr_character.inspect_preview'
     bl_label = 'Run Preview Export'
     bl_options = {'INTERNAL'}
 
     def execute(self, context):
         from . import report
+        scene = context.scene
+        active = context.view_layer.objects.active
+        mode = active.mode if active is not None else 'OBJECT'
+        frame, subframe = scene.frame_current, scene.frame_subframe
         folder = tempfile.mkdtemp(prefix='khr_inspect_')
         path = os.path.join(folder, 'preview.glb')
+        _LAST_ERROR[:] = []
         try:
-            kwargs = _export_kwargs(context)
-            try:
-                bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_khr_character=True,
-                                          export_khr_strict=False, export_khr_report=True, will_save_settings=False,
-                                          gltf_export_id='khr_inspect_preview', **kwargs)
-            except TypeError:  # a remembered value the operator no longer accepts
-                bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_khr_character=True,
-                                          export_khr_strict=False, export_khr_report=True, will_save_settings=False,
-                                          gltf_export_id='khr_inspect_preview')
+            kwargs, dropped = _export_kwargs(context)
+            if dropped:
+                self.report({'WARNING'}, 'Ignored saved export settings that are no longer valid: ' +
+                            ', '.join(dropped))
+            report.last_error = None
+            _run_export(path, kwargs)
+            if report.last_error:
+                raise RuntimeError('the semantic report could not be written: ' + report.last_error)
             with open(report.report_paths(path)[0], encoding='utf-8') as f:
                 summary = json.load(f)
-        except (RuntimeError, OSError, ValueError) as e:
-            self.report({'ERROR'}, 'Preview export failed: {}'.format(e))
+        except Exception as e:  # any failure is reported; the user's state is restored below
+            _LAST_ERROR[:] = ['{}: {}'.format(type(e).__name__, e)]
+            self.report({'ERROR'}, 'Preview export failed: ' + _LAST_ERROR[0])
             return {'CANCELLED'}
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        _PREVIEWS[context.scene.name] = {'time': summary['file']['writtenAt'], 'path': path, 'summary': summary}
+            if scene.frame_current != frame or scene.frame_subframe != subframe:
+                scene.frame_set(frame, subframe=subframe)
+            if active is not None and active.name in context.view_layer.objects and active.mode != mode:
+                context.view_layer.objects.active = active
+                bpy.ops.object.mode_set(mode=mode)
+        _PREVIEWS[scene.name] = {'time': summary['file']['writtenAt'], 'path': path, 'summary': summary}
         invalidate()
         failed = sum(1 for x in summary['events'] if x.get('severity') == 'error')
         self.report({'WARNING'} if failed else {'INFO'},
@@ -549,7 +590,7 @@ class KHR_PT_inspect_hints(_Section, bpy.types.Panel):
             _empty(layout, 'No hints yet', 'Object properties > KHR_character Hints')
             return
         written = {x['nodeName']: x for x in _written(scene, 'cameraHints') or []}
-        if p['cameraHints'] and not _export_kwargs(context).get('export_cameras', False):
+        if p['cameraHints'] and not _export_kwargs(context)[0].get('export_cameras', False):
             _problem(layout, 'Cameras are off in your export settings: camera hints will not be written')
         _header(layout, scene)
         default = min((w['node'] for w in written.values() if w['role'] == 'default_view'), default=None)
@@ -562,9 +603,11 @@ class KHR_PT_inspect_hints(_Section, bpy.types.Panel):
             box.label(text='{} · {}'.format(c['displayName'], c['role']) + ('  ★ default_view: SHOULD; automatic '
                                                                             'choice only' if star else ''),
                       icon='OUTLINER_OB_CAMERA')
-            _row(box, c['object'], 'node #{} {}'.format(w['node'], w['projection'] or 'no projection') if w else
-                 c['projection'] or 'no projection (camera type not exported)', 'S40 ok' if c['aspectOk'] else 'S40 fails (aspect)', 'OBJECT_DATA', 'FILE_BLANK',
-                 'PREFERENCES')
+            projection = c['projection'] or 'no projection (camera type not exported)'
+            if w:
+                projection = 'node #{} {}'.format(w['node'], w['projection'] or 'no projection')
+            _row(box, c['object'], projection, 'S40 ok' if c['aspectOk'] else 'S40 fails (aspect)', 'OBJECT_DATA',
+                 'FILE_BLANK', 'PREFERENCES')
             _row(box, 'camera kept on node' if c['keepCore'] else 'camera moved into the hint',
                  'subject #{}'.format(w['targetNode']) if w and w['targetNode'] is not None else
                  ('subject: ' + c['target'] if c['target'] else 'no subject'),

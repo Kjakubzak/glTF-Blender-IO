@@ -1,0 +1,281 @@
+{
+ "schema": "khr-character-semantics/1",
+ "specRevision": "d854c22f",
+ "tool": "reference",
+ "file": {
+  "name": "x1_fixture.gltf",
+  "sha256": "fca7616aa7aafd3c38fdc82377b55e1cb4e97a7c369e372faa0f1ef4b1050158"
+ },
+ "designation": {
+  "layer": "file",
+  "pointer": "/extensionsUsed",
+  "listed": true,
+  "required": false,
+  "legacyObject": false
+ },
+ "extensions": {
+  "layer": "file",
+  "used": [
+   "KHR_character",
+   "KHR_character_expression",
+   "KHR_character_expression_morphtarget",
+   "KHR_character_expression_joint",
+   "KHR_character_expression_suppression",
+   "KHR_character_expression_mapping",
+   "KHR_character_skeleton_mapping",
+   "KHR_character_reference_pose",
+   "KHR_node_camera_hint",
+   "KHR_node_lookat_target",
+   "KHR_node_visibility_hint",
+   "KHR_mesh_primitive_visibility_hint"
+  ],
+  "required": [
+   "KHR_node_visibility_hint"
+  ]
+ },
+ "animations": {
+  "layer": "file",
+  "total": 4,
+  "expression": [
+   0,
+   1,
+   9
+  ],
+  "referencePose": [
+   2
+  ],
+  "other": [
+   3
+  ],
+  "otherNames": [
+   "wave"
+  ]
+ },
+ "expressions": {
+  "layer": "file",
+  "count": 3,
+  "items": [
+   {
+    "index": 0,
+    "name": "blink",
+    "animation": 0,
+    "kinds": [
+     "morphtarget"
+    ],
+    "channels": {
+     "morphtarget": [
+      0
+     ]
+    },
+    "suppressions": [
+     {
+      "target": 1,
+      "type": "block",
+      "amount": 1.0,
+      "threshold": 0.0
+     },
+     {
+      "target": 2,
+      "type": "blend",
+      "amount": 0.5
+     }
+    ],
+    "pointer": "/extensions/KHR_character_expression/expressions/0",
+    "specCalc": {
+     "T": 1.0,
+     "inputs": "max(last(s)) over the animation's channel samplers (accessor max)"
+    }
+   },
+   {
+    "index": 1,
+    "name": "lookUp",
+    "animation": 1,
+    "kinds": [
+     "joint"
+    ],
+    "channels": {
+     "joint": [
+      0
+     ]
+    },
+    "suppressions": [],
+    "pointer": "/extensions/KHR_character_expression/expressions/1",
+    "specCalc": {
+     "T": 0.75,
+     "inputs": "max(last(s)) over the animation's channel samplers (accessor max)"
+    }
+   },
+   {
+    "index": 2,
+    "name": "broken",
+    "animation": 9,
+    "kinds": [],
+    "channels": {},
+    "suppressions": [],
+    "pointer": "/extensions/KHR_character_expression/expressions/2",
+    "specCalc": {
+     "T": null,
+     "inputs": "max(last(s)) over the animation's channel samplers (accessor max)"
+    }
+   }
+  ]
+ },
+ "expressionMappings": {
+  "layer": "file",
+  "items": [
+   {
+    "set": "vrm1_expressions",
+    "pointer": "/extensions/KHR_character_expression_mapping/expressionSetMappings/vrm1_expressions",
+    "inputs": [
+     {
+      "name": "blink",
+      "sources": [
+       {
+        "expression": 0,
+        "weight": 1.0
+       }
+      ]
+     },
+     {
+      "name": "lookUp",
+      "sources": [
+       {
+        "expression": 1,
+        "weight": 0.5
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "skeletonMappings": {
+  "layer": "file",
+  "items": [
+   {
+    "set": "vrm1_humanoid",
+    "pointer": "/extensions/KHR_character_skeleton_mapping/skeletalRigMappings/vrm1_humanoid",
+    "roles": [
+     {
+      "role": "hips",
+      "node": 1,
+      "nodeName": "Hips"
+     },
+     {
+      "role": "head",
+      "node": 2,
+      "nodeName": "Head"
+     },
+     {
+      "role": "ghost",
+      "node": 42,
+      "nodeName": null
+     }
+    ]
+   }
+  ]
+ },
+ "referencePoses": {
+  "layer": "file",
+  "items": [
+   {
+    "animation": 2,
+    "name": "t_pose",
+    "poseType": "t_pose",
+    "targetNodes": 2,
+    "pointer": "/animations/2/extensions/KHR_character_reference_pose"
+   }
+  ]
+ },
+ "cameraHints": {
+  "layer": "file",
+  "items": [
+   {
+    "node": 0,
+    "nodeName": "Cam",
+    "role": "default_view",
+    "camera": 0,
+    "targetNode": 2,
+    "label": null,
+    "displayName": "Cam",
+    "nodeCamera": 0,
+    "projection": "perspective",
+    "pointer": "/nodes/0/extensions/KHR_node_camera_hint"
+   },
+   {
+    "node": 4,
+    "nodeName": null,
+    "role": "portrait",
+    "camera": null,
+    "targetNode": null,
+    "label": "Close-up",
+    "displayName": "Close-up",
+    "nodeCamera": null,
+    "projection": null,
+    "pointer": "/nodes/4/extensions/KHR_node_camera_hint"
+   }
+  ]
+ },
+ "lookAtMarkers": {
+  "layer": "file",
+  "items": [
+   {
+    "hint": "eyes",
+    "node": 2,
+    "nodeName": "Head",
+    "pointer": "/nodes/2/extensions/KHR_node_lookat_target"
+   }
+  ]
+ },
+ "nodeVisibilityHints": {
+  "layer": "file",
+  "items": [
+   {
+    "node": 3,
+    "nodeName": "Face",
+    "roles": [
+     "third_person"
+    ],
+    "label": null,
+    "displayName": "Face",
+    "pointer": "/nodes/3/extensions/KHR_node_visibility_hint"
+   }
+  ]
+ },
+ "primitiveVisibilityHints": {
+  "layer": "file",
+  "items": [
+   {
+    "mesh": 0,
+    "primitive": 0,
+    "roles": [
+     "first_person",
+     "third_person"
+    ],
+    "label": null,
+    "displayName": "first_person,third_person",
+    "pointer": "/meshes/0/primitives/0/extensions/KHR_mesh_primitive_visibility_hint"
+   }
+  ]
+ },
+ "derived": [],
+ "policy": [],
+ "notes": [
+  {
+   "text": "default_view is a SHOULD for automatic choice only",
+   "specRef": "KHR_node_camera_hint:103"
+  },
+  {
+   "text": "How expression results combine with other writers is left to the host",
+   "specRef": "KHR_character_expression:264"
+  }
+ ],
+ "issues": [
+  {
+   "code": "PROHIBITED_EXTENSION_REQUIRED",
+   "severity": "error",
+   "pointer": "/extensionsRequired",
+   "message": "KHR_node_visibility_hint"
+  }
+ ]
+}

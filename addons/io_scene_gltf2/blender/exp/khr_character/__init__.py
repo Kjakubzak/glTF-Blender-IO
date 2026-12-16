@@ -205,7 +205,13 @@ class KhrCharacterExportExtension:
             if export_settings.get('gltf_khr_report') and os.path.isfile(export_settings.get('gltf_filepath', '')):
                 from .debug import report
                 path = export_settings['gltf_filepath']
-                report.write(report.build(self.ctx, path), path)
+                try:  # the file is already written; a report failure must not fail or abort the export
+                    report.write(report.build(self.ctx, path), path)
+                    report.last_error = None
+                except Exception as e:
+                    report.last_error = '{}: {}'.format(type(e).__name__, e)
+                    export_settings['log'].warning('KHR_character: the semantic report was not written: ' +
+                                                   report.last_error)
 
     def gather_gltf_extensions_hook(self, gltf, export_settings):
         self.ctx.gltf = gltf

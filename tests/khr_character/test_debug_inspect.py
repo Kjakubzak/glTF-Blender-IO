@@ -255,6 +255,91 @@ class Inspect(unittest.TestCase):
         finally:
             inspect.predict = predict
 
+    def test_preview_operator_never_pushes_undo(self):
+        prefs().khr_character_debug_ui = True
+        self.assertNotIn('UNDO', bpy.types.KHR_CHARACTER_OT_inspect_preview.bl_options)
+        self.assertNotIn('UNDO', bpy.types.EXPORT_SCENE_OT_gltf.bl_options)
+
+    def test_preview_restores_mode_and_frame(self):
+        rig = rich_scene()
+        prefs().khr_character_debug_ui = True
+        scene = bpy.context.scene
+        bpy.context.view_layer.objects.active = rig
+        bpy.ops.object.mode_set(mode='POSE')
+        scene.frame_set(7)
+        self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        self.assertEqual((rig.mode, scene.frame_current), ('POSE', 7))
+        run = inspect._run_export
+        made = []
+        mkdtemp = inspect.tempfile.mkdtemp
+
+        def recording(**kwargs):
+            made.append(mkdtemp(**kwargs))
+            return made[-1]
+
+        def dying(path, kwargs):
+            bpy.ops.object.mode_set(mode='OBJECT')
+            scene.frame_set(0)
+            open(path, 'wb').close()
+            raise RuntimeError('injected export failure')
+        inspect._run_export, inspect.tempfile.mkdtemp = dying, recording
+        try:  # an operator that reports an error raises RuntimeError when called from Python
+            with self.assertRaisesRegex(RuntimeError, 'injected export failure'):
+                bpy.ops.khr_character.inspect_preview()
+        finally:
+            inspect._run_export, inspect.tempfile.mkdtemp = run, mkdtemp
+        self.assertEqual((rig.mode, scene.frame_current), ('POSE', 7))
+        self.assertIn('injected export failure', inspect.last_error())
+        self.assertEqual(len(made), 1)
+        self.assertFalse(os.path.exists(made[0]))
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+    def test_preview_surfaces_a_report_failure(self):
+        from io_scene_gltf2.blender.exp.khr_character.debug import report
+        face_scene()
+        prefs().khr_character_debug_ui = True
+        write = report.write
+
+        def broken(*_args):
+            raise OSError('disk full')
+        report.write = broken
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'disk full'):
+                bpy.ops.khr_character.inspect_preview()
+        finally:
+            report.write = write
+        self.assertIn('OSError: disk full', inspect.last_error())
+        self.assertIsNone(inspect.preview(bpy.context.scene))
+
+    def test_stale_saved_setting_is_dropped_alone(self):
+        rich_scene()
+        prefs().khr_character_debug_ui = True
+        bpy.context.scene['glTF2ExportSettings'] = {'export_cameras': True, 'export_image_format': 'NO_SUCH_FORMAT'}
+        kwargs, dropped = inspect._export_kwargs(bpy.context)
+        self.assertEqual(dropped, ['export_image_format'])
+        self.assertTrue(kwargs['export_cameras'])
+        self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        self.assertEqual(len(inspect.preview(bpy.context.scene)['summary']['cameraHints']['items']), 2)
+
+    def test_addon_disable_and_enable(self):
+        import addon_utils
+        from io_scene_gltf2.blender.exp.khr_character.debug import overlay
+        prefs().khr_character_debug_ui = True
+        bpy.context.window_manager.khr_debug.overlay = True
+        addon_utils.disable('io_scene_gltf2', default_set=True)
+        try:
+            self.assertFalse([n for n in dir(bpy.types) if n.startswith('KHR_PT_inspect')])
+            self.assertFalse(hasattr(bpy.types.WindowManager, 'khr_debug'))
+            self.assertEqual(overlay.handlers(), [])
+            names = [f.__name__ for f in bpy.app.handlers.load_post]
+            self.assertNotIn('on_load', names)
+            self.assertNotIn('_forget_previews', names)
+        finally:
+            addon_utils.enable('io_scene_gltf2', default_set=True)
+        prefs().khr_character_debug_ui = True
+        self.assertTrue(hasattr(bpy.types, 'KHR_PT_inspect'))
+        self.assertFalse(bpy.context.window_manager.khr_debug.overlay)
+
     def test_panels_draw_empty_scene_with_next_steps(self):
         prefs().khr_character_debug_ui = True
         texts = ' '.join(draw_all(self, bpy.context))

@@ -136,6 +136,16 @@ class Report(unittest.TestCase):
             self.assertEqual(entry['tool'], 'blender')
         self.assertIn('khr-character-never-required', [p['key'] for p in report['policy']])
 
+    def test_port_matches_the_reference_on_a_synthetic_fixture(self):
+        # data/x1_fixture.expected.json is the shared reference summariser's output for data/x1_fixture.gltf
+        path = os.path.join(HERE, 'data', 'x1_fixture.gltf')
+        with open(os.path.join(HERE, 'data', 'x1_fixture.expected.json'), encoding='utf-8') as f:
+            expected = json.load(f)
+        gltf, raw = x1_summary.load(path)
+        mine = x1_summary.summary(gltf, 'x1_fixture.gltf', hashlib.sha256(raw).hexdigest())
+        self.assertEqual(mine, expected)
+        self.assertEqual(mine['lookAtMarkers']['items'][0]['node'], 2)  # the file's own "node" key loses
+
     def test_reference_summariser_cross_check(self):
         shared = os.environ.get('KHR_DEBUG_SHARED')
         if not shared:
@@ -211,6 +221,30 @@ class Report(unittest.TestCase):
         self.assertNotIn('specRef', order)
         rule = next(p for p in report['policy'] if p['key'] == 'animation-order')
         self.assertNotIn('specRef', rule)
+
+    def test_report_failure_never_fails_the_export(self):
+        from io_scene_gltf2.blender.exp.khr_character.debug import report
+        face_scene()
+        build = report.build
+
+        def broken(*_args, **_kwargs):
+            raise ValueError('boom')
+        report.build = broken
+        try:
+            for strict in (True, False):
+                glb = os.path.join(u.TMP, 'report_broken.glb')
+                for p in (glb,) + report_paths(glb):
+                    if os.path.exists(p):
+                        os.remove(p)
+                u.export('report_broken', export_khr_character=True, export_khr_report=True,
+                         export_khr_strict=strict)
+                self.assertTrue(os.path.exists(glb))
+                self.assertFalse(os.path.exists(report_paths(glb)[0]))
+                self.assertEqual(report.last_error, 'ValueError: boom')
+        finally:
+            report.build = build
+        export_with_report('report_after_broken')
+        self.assertIsNone(report.last_error)
 
     def test_hint_in_required_cites_each_hint(self):
         bpy.ops.mesh.primitive_cube_add()

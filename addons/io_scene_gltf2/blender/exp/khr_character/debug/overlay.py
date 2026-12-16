@@ -164,10 +164,11 @@ def collect(context):
             if projection is not None:
                 # always the prediction: it is recomputed from the scene, never read from a written file
                 lines, corner = _frustum(ob, projection, ob.data.display_size)
-                detail = ('yfov {:.1f}° · aspect {:.3f}'.format(math.degrees(projection['yfov']),
-                                                               projection['aspectRatio'])
-                          if projection['type'] == 'perspective' else
-                          'xmag {:.3f} · ymag {:.3f}'.format(projection['xmag'], projection['ymag']))
+                if projection['type'] == 'perspective':
+                    detail = 'yfov {:.1f}° · aspect {:.3f}'.format(math.degrees(projection['yfov']),
+                                                                   projection['aspectRatio'])
+                else:
+                    detail = 'xmag {:.3f} · ymag {:.3f}'.format(projection['xmag'], projection['ymag'])
                 out.append({'kind': 'projection', 'cls': 'file', 'object': ob.name, 'pos': corner, 'lines': lines,
                             'dashed': True, 'projection': projection,
                             'text': 'FILE (predicted)  {} {}'.format(projection['type'], detail)})

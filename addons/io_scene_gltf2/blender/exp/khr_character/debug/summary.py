@@ -147,9 +147,9 @@ def _node_hints(gltf, nodes):
                 'pointer': '/nodes/{}/extensions/KHR_node_camera_hint'.format(i),
             })
         if 'KHR_node_lookat_target' in ne:
-            looks.append(dict({'node': i, 'nodeName': n.get('name'),
-                               'pointer': '/nodes/{}/extensions/KHR_node_lookat_target'.format(i)},
-                              **ne['KHR_node_lookat_target']))
+            marker = ne['KHR_node_lookat_target']
+            looks.append(dict(marker if isinstance(marker, dict) else {}, node=i, nodeName=n.get('name'),
+                              pointer='/nodes/{}/extensions/KHR_node_lookat_target'.format(i)))
         if 'KHR_node_visibility_hint' in ne:
             h = ne['KHR_node_visibility_hint']
             nvh.append({'node': i, 'nodeName': n.get('name'), 'roles': h.get('roles', []), 'label': h.get('label'),

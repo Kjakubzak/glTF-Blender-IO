@@ -1,0 +1,294 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "synthetic fixture"
+ },
+ "extensionsUsed": [
+  "KHR_character",
+  "KHR_character_expression",
+  "KHR_character_expression_morphtarget",
+  "KHR_character_expression_joint",
+  "KHR_character_expression_suppression",
+  "KHR_character_expression_mapping",
+  "KHR_character_skeleton_mapping",
+  "KHR_character_reference_pose",
+  "KHR_node_camera_hint",
+  "KHR_node_lookat_target",
+  "KHR_node_visibility_hint",
+  "KHR_mesh_primitive_visibility_hint"
+ ],
+ "extensionsRequired": [
+  "KHR_node_visibility_hint"
+ ],
+ "extensions": {
+  "KHR_character_expression": {
+   "expressions": [
+    {
+     "name": "blink",
+     "animation": 0,
+     "extensions": {
+      "KHR_character_expression_morphtarget": {
+       "channels": [
+        0
+       ]
+      },
+      "KHR_character_expression_suppression": {
+       "suppressions": [
+        {
+         "target": 1,
+         "type": "block",
+         "amount": 1.0,
+         "threshold": 0.0
+        },
+        {
+         "target": 2,
+         "type": "blend",
+         "amount": 0.5
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "lookUp",
+     "animation": 1,
+     "extensions": {
+      "KHR_character_expression_joint": {
+       "channels": [
+        0
+       ]
+      }
+     }
+    },
+    {
+     "name": "broken",
+     "animation": 9,
+     "extensions": {}
+    }
+   ]
+  },
+  "KHR_character_expression_mapping": {
+   "expressionSetMappings": {
+    "vrm1_expressions": {
+     "blink": [
+      {
+       "source": 0,
+       "weight": 1.0
+      }
+     ],
+     "lookUp": [
+      {
+       "source": 1,
+       "weight": 0.5
+      }
+     ]
+    }
+   }
+  },
+  "KHR_character_skeleton_mapping": {
+   "skeletalRigMappings": {
+    "vrm1_humanoid": {
+     "hips": {
+      "node": 1
+     },
+     "head": {
+      "node": 2
+     },
+     "ghost": {
+      "node": 42
+     }
+    }
+   }
+  }
+ },
+ "accessors": [
+  {
+   "count": 2,
+   "type": "SCALAR",
+   "componentType": 5126,
+   "min": [
+    0.0
+   ],
+   "max": [
+    1.0
+   ]
+  },
+  {
+   "count": 3,
+   "type": "SCALAR",
+   "componentType": 5126,
+   "min": [
+    0.0
+   ],
+   "max": [
+    0.75
+   ]
+  },
+  {
+   "count": 1,
+   "type": "SCALAR",
+   "componentType": 5126,
+   "min": [
+    0.0
+   ]
+  }
+ ],
+ "animations": [
+  {
+   "name": "blink",
+   "channels": [
+    {
+     "sampler": 0,
+     "target": {
+      "node": 3,
+      "path": "weights"
+     }
+    }
+   ],
+   "samplers": [
+    {
+     "input": 0,
+     "output": 0
+    }
+   ]
+  },
+  {
+   "name": "lookUp",
+   "channels": [
+    {
+     "sampler": 0,
+     "target": {
+      "node": 2,
+      "path": "rotation"
+     }
+    }
+   ],
+   "samplers": [
+    {
+     "input": 1,
+     "output": 1
+    }
+   ]
+  },
+  {
+   "name": "t_pose",
+   "channels": [
+    {
+     "sampler": 0,
+     "target": {
+      "node": 1,
+      "path": "rotation"
+     }
+    },
+    {
+     "sampler": 0,
+     "target": {
+      "node": 2,
+      "path": "rotation"
+     }
+    }
+   ],
+   "samplers": [
+    {
+     "input": 2,
+     "output": 2
+    }
+   ],
+   "extensions": {
+    "KHR_character_reference_pose": {
+     "poseType": "t_pose"
+    }
+   }
+  },
+  {
+   "name": "wave",
+   "channels": [],
+   "samplers": []
+  }
+ ],
+ "cameras": [
+  {
+   "type": "perspective",
+   "perspective": {
+    "yfov": 0.5,
+    "znear": 0.1
+   }
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Cam",
+   "camera": 0,
+   "extensions": {
+    "KHR_node_camera_hint": {
+     "role": "default_view",
+     "camera": 0,
+     "targetNode": 2
+    }
+   }
+  },
+  {
+   "name": "Hips",
+   "children": [
+    2
+   ]
+  },
+  {
+   "name": "Head",
+   "extensions": {
+    "KHR_node_lookat_target": {
+     "hint": "eyes",
+     "node": 99,
+     "nodeName": "hostile",
+     "pointer": "/x"
+    }
+   }
+  },
+  {
+   "name": "Face",
+   "mesh": 0,
+   "extensions": {
+    "KHR_node_visibility_hint": {
+     "roles": [
+      "third_person"
+     ]
+    }
+   }
+  },
+  {
+   "extensions": {
+    "KHR_node_camera_hint": {
+     "role": "portrait",
+     "label": "Close-up"
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {},
+     "extensions": {
+      "KHR_mesh_primitive_visibility_hint": {
+       "roles": [
+        "first_person",
+        "third_person"
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    1,
+    3,
+    4
+   ]
+  }
+ ]
+}

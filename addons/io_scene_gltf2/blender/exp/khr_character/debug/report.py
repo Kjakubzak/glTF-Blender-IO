@@ -30,6 +30,8 @@ from . import khr_debug_style as style
 from . import policy
 from . import summary as x1_summary
 
+last_error = None  # 'Type: message' of the last report that could not be written, else None
+
 
 def report_paths(filepath):
     base = os.path.splitext(filepath)[0]
