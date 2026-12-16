@@ -19,7 +19,7 @@
 
 import bpy
 
-from ...com import khr_character as khr
+from ....com import khr_character as khr
 
 
 def _hint_cameras():
@@ -27,13 +27,13 @@ def _hint_cameras():
 
 
 def _custom_roles():
-    from .hints import STANDARD_CAMERA_ROLES, VENDOR_VALUE
+    from ..hints import STANDARD_CAMERA_ROLES, VENDOR_VALUE
     return [ob for ob in _hint_cameras() if ob.khr_hints.camera.role.strip() not in STANDARD_CAMERA_ROLES
             and not VENDOR_VALUE.match(ob.khr_hints.camera.role.strip())]
 
 
 def _duplicate_pose_types():
-    from .reference_pose import flagged_actions
+    from ..reference_pose import flagged_actions
     labels = list(flagged_actions().values())
     return len(labels) != len(set(labels))
 
@@ -43,7 +43,7 @@ def _shape_key_expressions(scene):
 
 
 def _ordering(scene):
-    from .reference_pose import flagged_actions
+    from ..reference_pose import flagged_actions
     return bool(len(scene.khr_character.expressions)) or bool(flagged_actions())
 
 

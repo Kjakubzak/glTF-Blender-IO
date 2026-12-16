@@ -1,0 +1,48 @@
+# KHR_character debug mode
+
+Tools that show, for a KHR_character export, three different things side by side and never mix them up:
+
+- **what the file carries** (`FILE`, blue): values read from the exported glTF, plus values the spec defines as
+  a formula of the file (`SPEC-CALC`, blue, dashed or italic, with its inputs);
+- **what Blender did** (`BLENDER`, purple): authoring state and the exporter's transforms (sampling, slicing,
+  moved cameras, dropped channels);
+- **what this exporter chose** (`POLICY`, orange): rules the spec does not require, each with the spec line
+  that leaves the choice open.
+
+Red (`✖ SPEC KEY:line`) is used only for a broken spec MUST, with its line. A purple `⚠ BLENDER` is Blender
+refusing or warning about the data. Grey `HOST-DEFINED` marks what the spec leaves to the application. The
+words carry the meaning; colour is a second cue. Spec lines are cited as `KEY:line` at revision `d854c22f`
+(`CH` KHR_character, `EX` expression, `SU` suppression, `MP` mapping, `SK` skeleton mapping, `RP` reference
+pose, `CAM` camera hint, `LA` look-at target, `NVH` node visibility hint, `PVH` primitive visibility hint).
+
+Everything is off by default. With the report option and the preference off, nothing from this folder is
+imported, and the exported file is byte-identical.
+
+## Export report
+
+In **File > Export > glTF 2.0**, open the **KHR_character** sub-panel, enable it, then tick **Write Semantic
+Report**. Next to `<name>.glb` the export writes:
+
+- `<name>.khr_report.json`: the `khr-character-semantics/1` summary (schema
+  `khr-character-semantics-1.schema.json`), `tool: "blender"`, `file.state: "written"`, plus `events`
+  (exporter transforms and checks), `derived` (Blender state) and `policy` (the exporter's rules);
+- `<name>.khr_report.html`: the same as a self-contained page (no network access) with the tabs **File**,
+  **Exporter transforms** and **Policy and checks**.
+
+The report is written only when the export succeeds. To see failed rules in it, turn **Strict Validation** off.
+
+## Debug UI
+
+Enable **Edit > Preferences > Add-ons > glTF 2.0 format > KHR_character Debug UI**. The 3D Viewport sidebar
+(press `N`) then has a **KHR** tab with the **KHR Inspect** panel.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `debug-tokens.json` | The shared visual vocabulary (`khr-debug-tokens/1`), vendored unchanged |
+| `khr_debug_style.py` | Token access: badge words, sRGB colours for HTML, linear colours for viewport drawing |
+| `khr-character-semantics-1.schema.json` | The X-1 summary schema (`khr-character-semantics/1`), vendored unchanged |
+| `summary.py` | The X-1 summariser for the file and spec-calc layers |
+| `policy.py` | The exporter's policy table |
+| `report.py` | The JSON and HTML report writer |

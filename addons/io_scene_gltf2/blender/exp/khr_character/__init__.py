@@ -202,7 +202,7 @@ class KhrCharacterExportExtension:
         if self.ctx is not None:
             self._run('restore')
             if export_settings.get('gltf_khr_report') and os.path.isfile(export_settings.get('gltf_filepath', '')):
-                from . import report
+                from .debug import report
                 path = export_settings['gltf_filepath']
                 report.write(report.build(self.ctx, path), path)
 

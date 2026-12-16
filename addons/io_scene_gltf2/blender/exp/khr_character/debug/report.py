@@ -14,7 +14,7 @@
 
 
 # BL-2: export report. After a successful export with export_khr_report, the written file is read back and
-# summarised by the vendored reference summariser (x1_summary.py: layers file and spec-calc), then Blender's
+# summarised (summary.py: layers file and spec-calc), then Blender's
 # derived entries, this exporter's policy rules (policy.py) and the export's events are added. Written as
 # <name>.khr_report.json (khr-character-semantics/1) and <name>.khr_report.html (self-contained, offline).
 
@@ -26,9 +26,9 @@ import os
 
 import bpy
 
-from ...com.khr_character import khr_debug_style as style
-from ...com.khr_character import x1_summary
+from . import khr_debug_style as style
 from . import policy
+from . import summary as x1_summary
 
 
 def report_paths(filepath):

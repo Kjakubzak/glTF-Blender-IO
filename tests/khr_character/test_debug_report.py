@@ -30,13 +30,13 @@ from test_expression import add_expression
 from test_hints import hint_scene
 from test_reference_pose import a_pose_rig
 from test_suppression import suppress
-from io_scene_gltf2.blender.com.khr_character import khr_debug_style as style
-from io_scene_gltf2.blender.com.khr_character import x1_summary
 from io_scene_gltf2.blender.exp.khr_character import ExportContext, features
+from io_scene_gltf2.blender.exp.khr_character.debug import khr_debug_style as style
+from io_scene_gltf2.blender.exp.khr_character.debug import summary as x1_summary
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-COM = os.path.dirname(x1_summary.__file__)
-with open(os.path.join(HERE, 'data', 'khr-character-semantics-1.schema.json'), encoding='utf-8') as f:
+DEBUG_DIR = os.path.dirname(x1_summary.__file__)
+with open(os.path.join(DEBUG_DIR, 'khr-character-semantics-1.schema.json'), encoding='utf-8') as f:
     SCHEMA = json.load(f)
 # sections a tool adds on top of the reference summariser (shared/README.md), plus toolVersion
 TOOL_KEYS = ('tool', 'toolVersion', 'file', 'derived', 'policy', 'events')
@@ -216,6 +216,7 @@ class Report(unittest.TestCase):
     def test_style_tokens_and_linear_colours(self):
         self.assertEqual(style.VERSION, 'khr-debug-tokens/1')
         self.assertEqual(style.TOKENS['specRevision'], 'd854c22f')
+        self.assertEqual(SCHEMA['$id'], 'khr-character-semantics/1')
         self.assertEqual(style.linear('#FFFFFF'), (1.0, 1.0, 1.0, 1.0))
         self.assertEqual(style.linear('#000000', 0.5), (0.0, 0.0, 0.0, 0.5))
         _r, g, b, _a = style.linear('#0072B2')
@@ -224,6 +225,64 @@ class Report(unittest.TestCase):
         self.assertEqual(style.badge('derived'), 'BLENDER')
         self.assertEqual(style.short_ref('KHR_character_expression_suppression:94'), 'SU:94')
         self.assertEqual(style.short_ref('KHR_node_camera_hint:31'), 'CAM:31')
+
+    def test_summary_of_a_synthetic_file(self):
+        acc = [{'max': [0.5]}, {'max': [1.25]}]
+        gltf = {
+            'extensionsUsed': ['KHR_character', 'KHR_node_camera_hint'],
+            'extensionsRequired': ['KHR_node_camera_hint'],
+            'extensions': {
+                'KHR_character_expression': {'expressions': [
+                    {'name': 'a', 'animation': 0, 'extensions': {
+                        'KHR_character_expression_morphtarget': {'channels': [0]},
+                        'KHR_character_expression_suppression': {'suppressions': [
+                            {'target': 1, 'type': 'block', 'amount': 1, 'threshold': 0, 'extra': 1}]}}},
+                    {'name': 'b', 'animation': 1, 'extensions': {
+                        'KHR_character_expression_joint': {'channels': [0]}}}]},
+                'KHR_character_expression_mapping': {'expressionSetMappings': {
+                    'set': {'in': [{'source': 1, 'weight': 0.5}]}}},
+                'KHR_character_skeleton_mapping': {'skeletalRigMappings': {'rig': {'hips': {'node': 1}}}},
+            },
+            'accessors': acc,
+            'animations': [
+                {'channels': [{'sampler': 0, 'target': {'node': 0, 'path': 'weights'}}], 'samplers': [{'input': 0}]},
+                {'channels': [{'sampler': 0, 'target': {'node': 1, 'path': 'rotation'}}], 'samplers': [{'input': 1}]},
+                {'name': 'pose', 'channels': [{'sampler': 0, 'target': {'node': 1, 'path': 'rotation'}}],
+                 'samplers': [{'input': 1}], 'extensions': {'KHR_character_reference_pose': {'poseType': 't_pose'}}},
+                {'name': 'clip', 'channels': [], 'samplers': []}],
+            'cameras': [{'type': 'orthographic'}],
+            'nodes': [
+                {'name': 'cam', 'extensions': {'KHR_node_camera_hint': {'role': 'default_view', 'camera': 0,
+                                                                        'targetNode': 1}}},
+                {'name': 'hips', 'extensions': {'KHR_node_lookat_target': {'hint': 'eyes'},
+                                                'KHR_node_visibility_hint': {'roles': ['first_person']}}}],
+            'meshes': [{'primitives': [{'extensions': {
+                'KHR_mesh_primitive_visibility_hint': {'roles': ['third_person'], 'label': 'Hair'}}}]}],
+        }
+        s = x1_summary.summary(gltf, 'x.glb', 'ab', 'blender')
+        self.assertEqual(schema_errors(s, SCHEMA), [])
+        self.assertEqual(s['issues'], [{'code': 'PROHIBITED_EXTENSION_REQUIRED', 'severity': 'error',
+                                        'pointer': '/extensionsRequired', 'message': 'KHR_node_camera_hint'}])
+        self.assertEqual((s['animations']['expression'], s['animations']['referencePose'],
+                          s['animations']['other'], s['animations']['otherNames']), ([0, 1], [2], [3], ['clip']))
+        e = s['expressions']['items']
+        self.assertEqual([x['kinds'] for x in e], [['morphtarget'], ['joint']])
+        self.assertEqual([x['specCalc']['T'] for x in e], [0.5, 1.25])
+        self.assertEqual(e[0]['suppressions'], [{'target': 1, 'type': 'block', 'amount': 1, 'threshold': 0}])
+        self.assertEqual(s['expressionMappings']['items'][0]['inputs'],
+                         [{'name': 'in', 'sources': [{'expression': 1, 'weight': 0.5}]}])
+        self.assertEqual(s['skeletonMappings']['items'][0]['roles'], [{'role': 'hips', 'node': 1, 'nodeName': 'hips'}])
+        self.assertEqual(s['referencePoses']['items'][0]['targetNodes'], 1)
+        cam = s['cameraHints']['items'][0]
+        self.assertEqual((cam['displayName'], cam['projection'], cam['targetNode']), ('cam', 'orthographic', 1))
+        self.assertEqual(s['lookAtMarkers']['items'][0]['hint'], 'eyes')
+        self.assertEqual(s['nodeVisibilityHints']['items'][0]['displayName'], 'hips')
+        self.assertEqual(s['primitiveVisibilityHints']['items'][0]['displayName'], 'Hair')
+        self.assertEqual([n['specRef'] for n in s['notes']], ['KHR_node_camera_hint:103',
+                                                              'KHR_character_expression:205'])
+        legacy = x1_summary.summary({'extensionsUsed': ['KHR_character'], 'extensions': {'KHR_character': {}}})
+        self.assertTrue(legacy['designation']['legacyObject'])
+        self.assertEqual(legacy['issues'][0]['code'], 'KHR_CHARACTER_LEGACY_OBJECT')
 
     def test_context_event_api(self):
         ctx = ExportContext({})
@@ -243,9 +302,8 @@ class Report(unittest.TestCase):
         shared = os.environ.get('KHR_DEBUG_SHARED')
         if not shared:
             self.skipTest('KHR_DEBUG_SHARED is not set')
-        for mine, theirs in ((os.path.join(COM, 'x1_summary.py'), 'x1_summary.py'),
-                             (os.path.join(COM, 'debug-tokens.json'), 'debug-tokens.json'),
-                             (os.path.join(HERE, 'data', 'khr-character-semantics-1.schema.json'),
+        for mine, theirs in ((os.path.join(DEBUG_DIR, 'debug-tokens.json'), 'debug-tokens.json'),
+                             (os.path.join(DEBUG_DIR, 'khr-character-semantics-1.schema.json'),
                               'khr-character-semantics-1.schema.json')):
             with open(mine, 'rb') as a, open(os.path.join(shared, theirs), 'rb') as b:
                 self.assertEqual(a.read(), b.read(), theirs)
