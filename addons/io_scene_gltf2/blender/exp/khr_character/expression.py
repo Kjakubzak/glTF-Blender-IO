@@ -228,7 +228,7 @@ def gltf(ctx, scenes, animations):
     animations[:] = [a for a in animations if not any(a is c for c in consumed)]
     if ctx.expressions:
         ctx.event('policy', 'expressions-after-clips', '{} expression animation(s) placed after the other '
-                  'animations'.format(len(ctx.expressions)), khr.EXPRESSION + ':117')
+                  'animations'.format(len(ctx.expressions)))
 
 
 # I4: ACTION expressions. The action is exported by the core exporter as an ordinary animation; the

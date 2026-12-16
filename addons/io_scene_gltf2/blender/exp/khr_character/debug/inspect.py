@@ -364,7 +364,7 @@ class KHR_PT_inspect_expressions(_Section, bpy.types.Panel):
         layout = self.layout
         scene = context.scene
         sc = scene.khr_character
-        _what(layout, 'Entry → animation; identity is the index (EX:117)')
+        _what(layout, 'Entry → animation; identity is the index (EX:106)')
         if not len(sc.expressions):
             _empty(layout, 'No expressions yet', 'Scene properties > KHR_character Expressions')
             return
@@ -473,7 +473,7 @@ class KHR_PT_inspect_skeleton(_Section, bpy.types.Panel):
             for r in s['roles']:
                 w = written.get((s['set'], r['role']))
                 if r['status'] == 'unknown role':
-                    _problem(body, '{}: not in {} → dropped (SK:59)'.format(r['role'], s['set']), spec=True)
+                    _problem(body, '{}: not in {} → dropped by the exporter (SK:59)'.format(r['role'], s['set']))
                     continue
                 if r['status'] == 'no such bone':
                     _problem(body, '{}: bone "{}" not found'.format(r['role'], r['bone']))

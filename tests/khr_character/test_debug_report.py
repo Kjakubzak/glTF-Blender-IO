@@ -178,6 +178,40 @@ class Report(unittest.TestCase):
             html = f.read()
         self.assertIn('sliced to its first key', html)
 
+    def test_dropped_data_cites_the_spec_without_a_violation(self):
+        cams = hint_scene()
+        cams['portrait'].khr_hints.camera.target = cams['portrait']
+        rig, _expected = a_pose_rig()
+        rig.khr_skeleton_mapping.sets[0].entries[0].role = 'notARole'
+        _glb, report, html_path = export_with_report('report_dropped', export_cameras=True, export_khr_strict=False)
+        by_key = {}
+        for x in report['events']:
+            by_key.setdefault(x['key'], []).append(x)
+        unknown = [x for x in by_key['mapping'] if 'SK:59' in x['text']]
+        self.assertEqual(len(unknown), 1)
+        self.assertEqual(unknown[0]['specRef'], 'KHR_character_skeleton_mapping:59')
+        self.assertEqual(unknown[0]['severity'], 'error')
+        self.assertNotIn('violation', unknown[0])
+        self_target = [x for x in by_key['camera-hint'] if 'CAM:68' in x['text']]
+        self.assertEqual(len(self_target), 1)
+        self.assertNotIn('violation', self_target[0])
+        self.assertNotIn('notARole', [r['role'] for s in report['skeletonMappings']['items'] for r in s['roles']])
+        portrait = next(h for h in report['cameraHints']['items'] if h['role'] == 'portrait')
+        self.assertIsNone(portrait['targetNode'])
+        with open(html_path, encoding='utf-8') as f:
+            html = f.read()
+        self.assertNotIn('✖ SPEC SK:59', html)
+        self.assertNotIn('✖ SPEC CAM:68', html)
+        self.assertIn('<span class="chip warning">⚠ BLENDER</span></td><td>mapping</td>', html)
+
+    def test_animation_order_cites_no_spec_line(self):
+        face_scene()
+        _glb, report, _html = export_with_report('report_order')
+        order = next(x for x in report['events'] if x['key'] == 'expressions-after-clips')
+        self.assertNotIn('specRef', order)
+        rule = next(p for p in report['policy'] if p['key'] == 'animation-order')
+        self.assertNotIn('specRef', rule)
+
     def test_hint_in_required_cites_each_hint(self):
         bpy.ops.mesh.primitive_cube_add()
         for name, ref in (('KHR_node_camera_hint', 'CAM:31'), ('KHR_node_visibility_hint', 'NVH:34'),
@@ -288,9 +322,12 @@ class Report(unittest.TestCase):
     def test_context_event_api(self):
         ctx = ExportContext({})
         ctx.event('derived', 'shape-key-animation', 'two keys', subject='blink', value=1.0)
-        ctx.error('hint-required', 'listed (CAM:31)', spec_ref='KHR_node_camera_hint:31')
+        ctx.error('hint-required', 'listed (CAM:31)', spec_ref='KHR_node_camera_hint:31', violation=True)
         ctx.warning('plain warning')
-        self.assertEqual(ctx.errors, ['hint-required: listed (CAM:31)'])
+        ctx.error('mapping', 'dropped (SK:59)', spec_ref='KHR_character_skeleton_mapping:59')
+        self.assertNotIn('violation', ctx.events[3])
+        self.assertEqual(ctx.events[3]['specRef'], 'KHR_character_skeleton_mapping:59')
+        self.assertEqual(ctx.errors, ['hint-required: listed (CAM:31)', 'mapping: dropped (SK:59)'])
         self.assertEqual(ctx.warnings, ['plain warning'])
         self.assertEqual(ctx.events[0], {'layer': 'derived', 'tool': 'blender', 'key': 'shape-key-animation',
                                          'text': 'two keys', 'subject': 'blink', 'value': 1.0})

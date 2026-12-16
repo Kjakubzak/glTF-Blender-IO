@@ -31,4 +31,4 @@ def validate(ctx, gltf):
         if name in required:
             key, line = HINT_NOT_REQUIRED_REF[name]
             ctx.error('hint-required', '{} must not be listed in extensionsRequired ({}:{})'.format(
-                name, key, line), spec_ref='{}:{}'.format(name, line))
+                name, key, line), spec_ref='{}:{}'.format(name, line), violation=True)

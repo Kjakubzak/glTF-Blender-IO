@@ -159,7 +159,7 @@ def _file_tab(r):
                      _e(sup) if sup else _absent(),
                      '<span class="calc" title="{}">{}</span>'.format(_e(x['specCalc'].get('inputs')),
                                                                       '{:g} s'.format(t) if t is not None else '—')])
-    parts.append(_section('Expressions', 'Expression entries as written (identity is the index, EX:117). T is a '
+    parts.append(_section('Expressions', 'Expression entries as written (identity is the index, EX:106). T is a '
                           'spec formula of the file.', _table(['#', 'Name', 'Animation', 'Kinds', 'Channels',
                                                                'Suppressions', 'T (SPEC-CALC)'], rows,
                                                               'No expressions in this file.'),

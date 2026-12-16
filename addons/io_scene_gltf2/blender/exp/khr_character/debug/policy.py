@@ -71,7 +71,7 @@ POLICIES = (
     ('shape-key-duration', 'Shape-key expressions get T = 1 s; t = 0 holds the initial weights', 'expression.py',
      khr.EXPRESSION + ':189', 'any T; t = 0 SHOULD be the authored initial state', _shape_key_expressions),
     ('animation-order', 'Expression animations follow the other clips; reference poses come last',
-     'expression.py, reference_pose.py', khr.EXPRESSION + ':117', 'order is not specified; indices are authoritative',
+     'expression.py, reference_pose.py', None, 'the order of the animations array is not specified',
      _ordering),
     ('default-camera-hints', 'Add Default Camera Hints assumes a character facing -Y: full_body and portrait, '
      'square render', 'ui.py', khr.CAMERA_HINT + ':25', 'no framing is defined', lambda scene: None),

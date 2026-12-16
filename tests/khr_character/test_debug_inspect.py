@@ -82,6 +82,8 @@ class Layout:
     def __setattr__(self, name, value):
         if name not in UI.properties:
             self.errors.append('UILayout has no attribute ' + name)
+        if name == 'alert' and value:
+            self.texts.append('<ALERT>')
         object.__setattr__(self, name, value)
 
 
@@ -217,6 +219,15 @@ class Inspect(unittest.TestCase):
         bpy.context.window_manager.operator_properties_last('export_scene.gltf').export_cameras = True
         self.assertNotIn('Cameras are off in your export settings: camera hints will not be written',
                          draw_all(self, bpy.context))
+
+    def test_dropped_role_is_a_blender_warning_not_red(self):
+        rig = rich_scene()
+        prefs().khr_character_debug_ui = True
+        rig.khr_skeleton_mapping.sets[0].entries[0].role = 'notARole'
+        texts = draw_all(self, bpy.context)
+        self.assertIn('notARole: not in vrm1_humanoid → dropped by the exporter (SK:59)', texts)
+        self.assertNotIn('<ALERT>', texts)
+        self.assertIn('Entry → animation; identity is the index (EX:106)', texts)
 
     def test_panels_draw_empty_scene_with_next_steps(self):
         prefs().khr_character_debug_ui = True

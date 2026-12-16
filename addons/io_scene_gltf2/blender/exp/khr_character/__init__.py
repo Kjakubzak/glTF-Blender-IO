@@ -56,12 +56,13 @@ class ExportContext:
         self.events.append(entry)
         return entry
 
-    def error(self, rule, message, spec_ref=None, layer='derived'):
-        """A failed rule. With spec_ref the rule implements a spec MUST (shown as a violation); without it,
-        it is this exporter refusing (layer 'derived') or one of its own rules (layer 'policy')."""
+    def error(self, rule, message, spec_ref=None, layer='derived', violation=False):
+        """A failed rule: this exporter refusing data (layer 'derived') or one of its own rules (layer 'policy').
+        spec_ref cites the spec line behind the rule. violation is True only when the data in the written file
+        breaks that spec MUST (shown red); data the exporter drops leaves a compliant file."""
         self.errors.append('{}: {}'.format(rule, message))
         fields = {'severity': 'error'}
-        if spec_ref:
+        if violation:
             fields['violation'] = True
         self.event(layer, rule, message, spec_ref, **fields)
 

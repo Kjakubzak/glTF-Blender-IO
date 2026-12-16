@@ -130,7 +130,8 @@ def collect(context):
                 pb = ob.pose.bones.get(r['bone'])
                 pos = ob.matrix_world @ (pb.head if pb else Vector())
                 if r['status'] == 'unknown role':
-                    item = {'cls': 'violation', 'text': '{} ✖ not in {}, dropped (SK:59)'.format(r['role'], s['set'])}
+                    item = {'cls': 'warning', 'text': '{} ⚠ not in {}, dropped by the exporter (SK:59)'.format(
+                        r['role'], s['set'])}
                 elif pb is None:
                     item = {'cls': 'warning', 'text': '{} ⚠ bone "{}" not found'.format(r['role'], r['bone'])}
                 elif r['status'] == 'non-deform':
@@ -177,7 +178,7 @@ def collect(context):
                     point = target.matrix_world.translation.copy()
                 out.append({'kind': 'subject', 'cls': 'file', 'object': ob.name, 'pos': point,
                             'lines': [(pos, point)] + _cross(point), 'dashed': True,
-                            'text': 'subject point; does not orient the camera (CAM:68)'})
+                            'text': 'subject point; does not orient the camera (CAM:72)'})
     if settings.lookat:
         for x in predicted['lookAtMarkers']:
             ob = scene.objects[x['object']]

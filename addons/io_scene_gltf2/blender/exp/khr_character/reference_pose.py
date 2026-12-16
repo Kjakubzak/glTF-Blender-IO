@@ -122,7 +122,7 @@ def gltf(ctx, scenes, animations):
                                                 POSE_ORDER.get(pose_label(a), 3) if pose_label(a) else 0))
     if found:
         ctx.event('policy', 'reference-poses-last', '{} reference pose(s) moved to the end of the animation '
-                  'list'.format(len(found)), khr.EXPRESSION + ':117')
+                  'list'.format(len(found)))
     animations[:] = ordered
 
 

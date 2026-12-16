@@ -71,8 +71,9 @@ class Overlay(unittest.TestCase):
         self.assertLess((hips['pos'] - rig.matrix_world @ bone.head).length, 1e-6)
         rig.khr_skeleton_mapping.sets[0].entries[0].role = 'notARole'
         bad = next(x for x in items('role') if x['text'].startswith('notARole'))
-        self.assertEqual(bad['cls'], 'violation')
+        self.assertEqual(bad['cls'], 'warning')
         self.assertIn('SK:59', bad['text'])
+        self.assertIn('⚠', bad['text'])
         bpy.context.window_manager.khr_debug.roles = False
         self.assertEqual(items('role'), [])
 
@@ -92,7 +93,7 @@ class Overlay(unittest.TestCase):
         a, b = subject[0]['lines'][0]
         self.assertLess((a - portrait.matrix_world.translation).length, 1e-6)
         self.assertLess((b - bpy.data.objects['EyeTarget'].matrix_world.translation).length, 1e-6)
-        self.assertIn('does not orient the camera', subject[0]['text'])
+        self.assertIn('does not orient the camera (CAM:72)', subject[0]['text'])
         blender = {x['object']: x for x in items('blender-camera')}
         self.assertTrue(blender['full_body']['text'].startswith('BLENDER'))
         self.assertIn('lens', blender['full_body']['text'])

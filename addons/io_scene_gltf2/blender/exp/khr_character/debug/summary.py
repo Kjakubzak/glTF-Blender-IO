@@ -39,7 +39,7 @@ def load(path):
 
 
 def duration(gltf, anim):
-    """T = max(last(s)) over the samplers referenced by the animation's channels (EX:132-152), from accessor
+    """T = max(last(s)) over the samplers referenced by the animation's channels (EX:135-153), from accessor
     max; None when an index is invalid or a max is missing."""
     samplers = anim.get('samplers', [])
     accessors = gltf.get('accessors', [])
