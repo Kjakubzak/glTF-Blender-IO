@@ -2288,6 +2288,14 @@ def gltf_animation_ui_update(self, context):
         anim_ui_unregister()
 
 
+def gltf_khr_character_debug_ui_update(self, context):
+    from .blender.exp.khr_character import debug
+    if self.khr_character_debug_ui is True:
+        debug.register()
+    else:
+        debug.unregister()
+
+
 class GLTF_AddonPreferences(bpy.types.AddonPreferences):
     bl_idname = __package__
 
@@ -2306,6 +2314,12 @@ class GLTF_AddonPreferences(bpy.types.AddonPreferences):
         default=False,
         description="Display glTF UI to manage animations",
         update=gltf_animation_ui_update
+    )
+
+    khr_character_debug_ui: bpy.props.BoolProperty(
+        default=False,
+        description="Display the KHR_character debug tools (3D Viewport sidebar, KHR tab)",
+        update=gltf_khr_character_debug_ui_update
     )
 
     gltfpack_path_ui: bpy.props.StringProperty(
@@ -2327,6 +2341,8 @@ class GLTF_AddonPreferences(bpy.types.AddonPreferences):
         row.prop(self, "settings_node_ui", text="Shader Editor Add-ons")
         row.prop(self, "KHR_materials_variants_ui", text="Material Variants")
         row.prop(self, "animation_ui", text="Animation UI")
+        row = layout.row()
+        row.prop(self, "khr_character_debug_ui", text="KHR_character Debug UI")
         row = layout.row()
         row.prop(self, "gltfpack_path_ui", text="Path to gltfpack")
         row = layout.row()
@@ -2379,6 +2395,9 @@ def register():
         blender_ui.variant_register()
     if bpy.context.preferences.addons['io_scene_gltf2'].preferences.animation_ui is True:
         blender_ui.anim_ui_register()
+    if bpy.context.preferences.addons['io_scene_gltf2'].preferences.khr_character_debug_ui is True:
+        from .blender.exp.khr_character import debug as khr_character_debug
+        khr_character_debug.register()
 
     # add to the export / import menu
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
@@ -2392,6 +2411,9 @@ def unregister():
         blender_ui.variant_unregister()
     if bpy.context.preferences.addons['io_scene_gltf2'].preferences.animation_ui is True:
         blender_ui.anim_ui_unregister()
+    if bpy.context.preferences.addons['io_scene_gltf2'].preferences.khr_character_debug_ui is True:
+        from .blender.exp.khr_character import debug as khr_character_debug
+        khr_character_debug.unregister()
 
     from .blender.com.khr_character import props as khr_character_props
     from .blender.exp.khr_character import ui as khr_character_ui

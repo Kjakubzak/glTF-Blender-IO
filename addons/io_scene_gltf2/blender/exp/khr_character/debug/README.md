@@ -34,7 +34,20 @@ The report is written only when the export succeeds. To see failed rules in it, 
 ## Debug UI
 
 Enable **Edit > Preferences > Add-ons > glTF 2.0 format > KHR_character Debug UI**. The 3D Viewport sidebar
-(press `N`) then has a **KHR** tab with the **KHR Inspect** panel.
+(press `N`) then has a **KHR** tab with the **KHR Inspect** panel. Turning the preference off removes it again.
+
+The panel has the sections Designation, Expressions, Mapping, Skeleton, Reference Poses, Hints and Policy. Each
+shows three columns: **BLENDER** (your authoring data), **FILE** and **POLICY** (this exporter's choices).
+Widen the sidebar if the columns are cramped.
+
+- Before any export the FILE column reads **FILE (predicted)**: names and counts worked out from the authoring
+  data, without exporting.
+- **Run Preview Export** exports to a temporary file (deleted afterwards) with the report on and Strict
+  Validation off, starting from your export settings, and fills the FILE column from that file: **FILE
+  (written HH:MM)**. Your export settings, your files and your undo history are not changed. **X** next to the
+  button goes back to the prediction. A preview is forgotten when another file is opened.
+- The Policy section lists the exporter's rules with the spec line that leaves each open, whether it affects
+  this scene, and the failed checks of the last preview.
 
 ## Files
 
@@ -46,3 +59,4 @@ Enable **Edit > Preferences > Add-ons > glTF 2.0 format > KHR_character Debug UI
 | `summary.py` | The X-1 summariser for the file and spec-calc layers |
 | `policy.py` | The exporter's policy table |
 | `report.py` | The JSON and HTML report writer |
+| `inspect.py` | The KHR Inspect sidebar, the prediction and the preview export |

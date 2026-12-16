@@ -17,3 +17,24 @@
 # - the export report: the exporter imports report.py only when export_khr_report is on;
 # - the debug UI: registered by the add-on preference khr_character_debug_ui.
 # The exporter's side of the interface is ExportContext.event() (and error()/warning(), which also record events).
+
+_registered = False
+
+
+def register():
+    """Register the debug UI (called by the khr_character_debug_ui preference)."""
+    global _registered
+    if _registered:
+        return
+    from . import inspect
+    inspect.register()
+    _registered = True
+
+
+def unregister():
+    global _registered
+    if not _registered:
+        return
+    from . import inspect
+    inspect.unregister()
+    _registered = False

@@ -1,0 +1,237 @@
+# Copyright 2018-2021 The glTF-Blender-IO authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+# BL-1 + BL-6: the "KHR Inspect" sidebar (3D viewport, tab KHR), gated by the khr_character_debug_ui preference.
+# Panels cannot be drawn headless; draw() runs against a recording layout to catch errors and check the text.
+
+import os
+import re
+import types
+import unittest
+
+import bpy
+
+import khr_test_utils as u
+from test_debug_report import face_scene
+from test_reference_pose import a_pose_rig
+from test_suppression import suppress
+from io_scene_gltf2.blender.exp.khr_character.debug import inspect
+from io_scene_gltf2.blender.exp.khr_character.debug import summary as x1_summary
+
+PANELS = ('KHR_PT_inspect', 'KHR_PT_inspect_designation', 'KHR_PT_inspect_expressions', 'KHR_PT_inspect_mapping',
+          'KHR_PT_inspect_skeleton', 'KHR_PT_inspect_reference_poses', 'KHR_PT_inspect_hints',
+          'KHR_PT_inspect_policy')
+
+
+def prefs():
+    return bpy.context.preferences.addons['io_scene_gltf2'].preferences
+
+
+def op_exists(idname):
+    module, _, op = idname.partition('.')
+    try:
+        getattr(getattr(bpy.ops, module), op).get_rna_type()
+        return True
+    except (AttributeError, KeyError):
+        return False
+
+
+UI = bpy.types.UILayout.bl_rna
+ICONS = set(UI.functions['label'].parameters['icon'].enum_items.keys())
+
+
+class Layout:
+    """Stands in for bpy.types.UILayout: records texts and checks every call against the real UILayout API
+    (function names, attributes, icons, operators and properties), since panels cannot be drawn headless."""
+
+    def __init__(self, texts, errors):
+        object.__setattr__(self, 'texts', texts)
+        object.__setattr__(self, 'errors', errors)
+
+    def __getattr__(self, name):
+        if name not in UI.functions:
+            self.errors.append('UILayout has no function ' + name)
+
+        def call(*args, **kwargs):
+            if kwargs.get('text'):
+                self.texts.append(kwargs['text'])
+            if kwargs.get('icon') and kwargs['icon'] not in ICONS:
+                self.errors.append('unknown icon ' + kwargs['icon'])
+            if name in ('prop', 'prop_search') and args[1] not in args[0].bl_rna.properties:
+                self.errors.append('no property {}.{}'.format(type(args[0]).__name__, args[1]))
+            if name == 'operator' and not op_exists(args[0]):
+                self.errors.append('no operator ' + args[0])
+            if name == 'template_list' and not hasattr(bpy.types, args[0]):
+                self.errors.append('no UIList ' + args[0])
+            child = Layout(self.texts, self.errors)
+            return (child, Layout(self.texts, self.errors)) if name == 'panel' else child
+        return call
+
+    def __setattr__(self, name, value):
+        if name not in UI.properties:
+            self.errors.append('UILayout has no attribute ' + name)
+        object.__setattr__(self, name, value)
+
+
+def draw_all(test, context):
+    texts, errors = [], []
+    for name in PANELS:
+        cls = getattr(bpy.types, name)
+        panel = types.SimpleNamespace(layout=Layout(texts, errors), count=getattr(cls, 'count', None))
+        if hasattr(cls, 'draw_header'):
+            cls.draw_header(panel, context)
+        cls.draw(panel, context)
+    for name in dir(bpy.types):
+        if name.startswith('KHR_UL_inspect'):
+            ui_list = getattr(bpy.types, name)
+            for item in context.scene.khr_character.expressions:
+                ui_list.draw_item(None, context, Layout(texts, errors), None, item, 0, None, None, 0)
+    test.assertEqual(errors, [])
+    return texts
+
+
+def rich_scene():
+    e = face_scene()
+    suppress(e['blink'], 'lookUp', 'block', 1.0, threshold=0.0)
+    rig, _expected = a_pose_rig()
+    bpy.context.view_layer.objects.active = rig
+    assert bpy.ops.khr_character.make_t_pose('EXEC_DEFAULT') == {'FINISHED'}
+    ms = bpy.context.scene.khr_character.mapping_sets.add()
+    entry = ms.entries.add()
+    entry.name = 'blink'
+    entry.sources.add().expression = 'blink'
+    return rig
+
+
+class Inspect(unittest.TestCase):
+    def setUp(self):
+        u.clear_scene()
+
+    def tearDown(self):
+        prefs().khr_character_debug_ui = False
+
+    def test_preference_gates_the_sidebar(self):
+        self.assertFalse(prefs().khr_character_debug_ui)
+        for name in PANELS:
+            self.assertFalse(hasattr(bpy.types, name), name)
+        prefs().khr_character_debug_ui = True
+        for name in PANELS:
+            cls = getattr(bpy.types, name)
+            self.assertEqual((cls.bl_space_type, cls.bl_region_type, cls.bl_category), ('VIEW_3D', 'UI', 'KHR'))
+        self.assertTrue(op_exists('khr_character.inspect_preview'))
+        prefs().khr_character_debug_ui = False
+        for name in PANELS:
+            self.assertFalse(hasattr(bpy.types, name), name)
+        self.assertFalse(op_exists('khr_character.inspect_preview'))
+
+    def test_prediction_agrees_with_preview_counts(self):
+        rich_scene()
+        bpy.context.scene.khr_character.expressions['smile'].shape_key_weights[0].key_name = 'nope'
+        p = inspect.predict(bpy.context.scene)
+        self.assertTrue(p['designation']['listed'])
+        self.assertFalse(p['designation']['required'])
+        self.assertEqual([x['name'] for x in p['expressions']], ['blink', 'lookUp', 'smile'])
+        self.assertEqual(p['expressions'][0]['kinds'], ['morphtarget'])
+        self.assertEqual(p['expressions'][0]['T'], 1.0)
+        self.assertEqual(p['expressions'][2]['problems'], ['shape key "nope" is on no mesh'])
+        self.assertEqual(sum(len(s['roles']) for s in p['skeletons']), 52)
+        self.assertEqual(p['skeletons'][0]['vocabulary'], 55)
+        self.assertEqual([r['poseType'] for r in p['referencePoses']], ['t_pose'])
+        self.assertEqual([h['displayName'] for h in p['cameraHints']], ['full_body', 'Close-up'])
+        self.assertEqual(len(p['lookAtMarkers']), 1)
+        self.assertEqual(len(p['nodeVisibilityHints']), 1)
+        self.assertEqual(len(p['primitiveVisibilityHints']), 1)
+        self.assertEqual(p['mappings'][0]['inputs'], 1)
+
+        prefs().khr_character_debug_ui = True
+        bpy.context.window_manager.operator_properties_last('export_scene.gltf').export_cameras = True
+        bpy.context.scene.khr_character.expressions['smile'].shape_key_weights[0].key_name = 'smile'
+        self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        w = inspect.preview(bpy.context.scene)
+        s = w['summary']
+        self.assertEqual(s['file']['state'], 'written')
+        self.assertRegex(w['time'], r'^\d\d:\d\d$')
+        p = inspect.predict(bpy.context.scene)
+        self.assertEqual(s['expressions']['count'], len(p['expressions']))
+        self.assertEqual(sum(len(x['roles']) for x in s['skeletonMappings']['items']),
+                         sum(len(x['roles']) for x in p['skeletons']))
+        self.assertEqual(len(s['referencePoses']['items']), len(p['referencePoses']))
+        self.assertEqual([h['displayName'] for h in s['cameraHints']['items']],
+                         [h['displayName'] for h in p['cameraHints']])
+        self.assertFalse(os.path.exists(w['path']))
+
+    def test_preview_leaves_export_settings_and_undo_alone(self):
+        rich_scene()
+        prefs().khr_character_debug_ui = True
+        scene = bpy.context.scene
+        scene['glTF2ExportSettings'] = {'export_format': 'GLTF_SEPARATE', 'export_cameras': True}
+        last = bpy.context.window_manager.operator_properties_last('export_scene.gltf')
+        last.export_format, last.export_khr_character, last.export_khr_report = 'GLTF_SEPARATE', False, False
+        last.export_khr_strict, last.filepath = True, 'user.gltf'
+        before = {k: getattr(last, k) for k in ('export_format', 'export_khr_character', 'export_khr_report',
+                                                'export_khr_strict', 'filepath')}
+        ob = bpy.data.objects['Face']
+        bpy.ops.ed.undo_push(message='before move')
+        ob.location.x = 5.0
+        bpy.ops.ed.undo_push(message='move')
+        frame = scene.frame_current
+        self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        self.assertEqual(scene['glTF2ExportSettings'].to_dict(),
+                         {'export_format': 'GLTF_SEPARATE', 'export_cameras': True})
+        last = bpy.context.window_manager.operator_properties_last('export_scene.gltf')
+        self.assertEqual({k: getattr(last, k) for k in before}, before)
+        self.assertEqual(scene.frame_current, frame)
+        self.assertEqual(bpy.ops.ed.undo(), {'FINISHED'})
+        self.assertEqual(bpy.data.objects['Face'].location.x, 0.0)
+
+    def test_panels_draw_predicted_then_written(self):
+        rich_scene()
+        prefs().khr_character_debug_ui = True
+        texts = draw_all(self, bpy.context)
+        for word in ('BLENDER', 'FILE (predicted)', 'POLICY', 'Run Preview Export', 'listing-only'):
+            self.assertIn(word, texts)
+        self.assertIn('#0 blink', texts)
+        self.assertIn('S40', ' '.join(texts))
+        bpy.ops.khr_character.inspect_preview()
+        texts = draw_all(self, bpy.context)
+        self.assertTrue(any(re.match(r'^FILE \(written \d\d:\d\d\)$', t) for t in texts), texts[:20])
+
+    def test_hints_warn_when_the_next_export_skips_cameras(self):
+        rich_scene()
+        prefs().khr_character_debug_ui = True
+        bpy.context.window_manager.operator_properties_last('export_scene.gltf').export_cameras = False
+        self.assertIn('Cameras are off in your export settings: camera hints will not be written',
+                      draw_all(self, bpy.context))
+        bpy.context.window_manager.operator_properties_last('export_scene.gltf').export_cameras = True
+        self.assertNotIn('Cameras are off in your export settings: camera hints will not be written',
+                         draw_all(self, bpy.context))
+
+    def test_panels_draw_empty_scene_with_next_steps(self):
+        prefs().khr_character_debug_ui = True
+        texts = ' '.join(draw_all(self, bpy.context))
+        self.assertIn('No expressions yet', texts)
+        self.assertIn('No skeleton mapping yet', texts)
+
+    def test_preview_matches_reference_summary(self):
+        face_scene()
+        prefs().khr_character_debug_ui = True
+        bpy.ops.khr_character.inspect_preview()
+        w = inspect.preview(bpy.context.scene)
+        self.assertEqual(w['summary']['tool'], 'blender')
+        self.assertEqual(set(x1_summary.summary({}).keys()) - set(w['summary'].keys()), set())
+
+
+if __name__ == '__main__':
+    unittest.main()
