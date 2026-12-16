@@ -115,7 +115,12 @@ def armature_channels(ctx, channels, ob, action):
     has_key_slot = any(bag.slot.target_id_type == 'KEY' for layer in getattr(action, 'layers', [])
                        for strip in layer.strips for bag in strip.channelbags)
     if has_key_slot:
+        dropped = [c for c in channels if c.target.path == 'weights']
         channels[:] = [c for c in channels if c.target.path != 'weights']
+        if dropped:
+            ctx.event('derived', 'driver-weights-dropped', '"{}": {} weights channel(s) baked from shape-key drivers '
+                      'dropped in favour of the action\'s own shape-key channel'.format(action.name, len(dropped)),
+                      subject=action.name)
 
 
 def restore(ctx):
@@ -171,7 +176,8 @@ def _morph_channels(expression, meshes, ctx):
                 matched.add(w.key_name)
                 if base[i] != 0.0:
                     ctx.warning('expression "{}": shape key "{}" on {} has initial weight {:g} (not 0)'.format(
-                        expression.name, w.key_name, ob.name, base[i]))
+                        expression.name, w.key_name, ob.name, base[i]), key='initial-weight',
+                        spec_ref=khr.EXPRESSION + ':189', subject=expression.name)
         if not touched:
             continue
         sampler = gltf2_io.AnimationSampler(
@@ -205,15 +211,24 @@ def gltf(ctx, scenes, animations):
             animation = gltf2_io.Animation(channels=channels, extensions=None, extras=None,
                                            name=expression.name, samplers=samplers)
             joint, morph = [], list(range(len(channels)))
+            ctx.event('derived', 'shape-key-animation', '"{}" (SHAPE_KEYS): new two-key LINEAR animation, T = {:g} s, '
+                      '{} weights channel(s)'.format(expression.name, DURATION, len(channels)),
+                      subject=expression.name)
         else:
             result = _action_expression(expression, clips, ctx)
             if result is None:
                 continue
             animation, source, joint, morph = result
             consumed.append(source)
+            ctx.event('derived', 'action-animation', '"{}" (ACTION): animation rebuilt from "{}", {} joint and {} '
+                      'morph channel(s); the source clip is not exported separately'.format(
+                          expression.name, source.name, len(joint), len(morph)), subject=expression.name)
         animations.append(animation)
         ctx.expressions.append({'name': expression.name, 'animation': animation, 'morph': morph, 'joint': joint})
     animations[:] = [a for a in animations if not any(a is c for c in consumed)]
+    if ctx.expressions:
+        ctx.event('policy', 'expressions-after-clips', '{} expression animation(s) placed after the other '
+                  'animations'.format(len(ctx.expressions)), khr.EXPRESSION + ':117')
 
 
 # I4: ACTION expressions. The action is exported by the core exporter as an ordinary animation; the
@@ -321,25 +336,32 @@ def _action_expression(expression, animations, ctx):
                             k[i] = initial[i]
                     if sampler.interpolation == 'CUBICSPLINE':
                         ctx.warning('expression "{}": CUBICSPLINE weights resampled as LINEAR'.format(
-                            expression.name))
+                            expression.name), key='cubicspline-resampled', subject=expression.name)
                     sampler = None  # rebuilt below from keys
         constant = all(_same(target.path, k, initial) for k in keys)
         kept.append((channel, sampler, keys, constant))
     if discarded:
         ctx.warning('expression "{}": discarded motion outside the allow-lists: {}'.format(
-            expression.name, '; '.join(discarded)))
+            expression.name, '; '.join(discarded)), key='allow-list-discard', subject=expression.name)
     if not kept:
         ctx.error('expression', '"{}": no joint or morph channel in "{}"'.format(expression.name, track))
         return None
     moving = [k for k in kept if not k[3]]
     if not moving:
         ctx.warning('expression "{}": every channel of "{}" is constant at its initial value, so the expression '
-                    'has no effect'.format(expression.name, track))
+                    'has no effect'.format(expression.name, track), key='no-effect', subject=expression.name)
         moving = kept[:1]
     if track in getattr(ctx, 'overridden', set()):
         ctx.warning('expression "{}": drivers or constraints on its channels were muted while "{}" was '
-                    'sampled'.format(expression.name, track))
+                    'sampled'.format(expression.name, track), key='drivers-muted', subject=expression.name)
+    dropped = len(kept) - len(moving)
+    if dropped:
+        ctx.event('derived', 'constant-channels-dropped', '"{}": {} channel(s) constant at their initial value '
+                  'dropped'.format(expression.name, dropped), subject=expression.name)
     t0 = min(_floats((s or source.samplers[c.sampler]).input)[0] for c, s, _k, _const in moving)
+    if t0 > EPS:
+        ctx.event('derived', 'time-shift', '"{}": keys shifted by {:.4g} s so the animation starts at 0'.format(
+            expression.name, -t0), subject=expression.name)
     channels, samplers, joint, morph = [], [], [], []
     for channel, sampler, keys, _constant in moving:
         original = source.samplers[channel.sampler]
@@ -387,7 +409,8 @@ def _suppressions(expression, index, ctx):
             ctx.error('suppression', '"{}": target expression "{}" is not exported'.format(expression.name, s.target))
             continue
         if s.target == expression.name:
-            ctx.warning('expression "{}" suppresses itself'.format(expression.name))
+            ctx.warning('expression "{}" suppresses itself'.format(expression.name), key='self-suppression',
+                        subject=expression.name)
         item = {'target': index[s.target]}
         if s.type == 'CUSTOM':
             if not CUSTOM_TYPE.match(s.custom_type):
@@ -400,8 +423,10 @@ def _suppressions(expression, index, ctx):
         else:
             item['type'] = 'blend'
             if s.use_threshold:
-                ctx.warning('expression "{}": threshold ignored on a blend suppression of "{}"'.format(
-                    expression.name, s.target))
+                # an exporter MUST NOT write threshold on a blend suppression, so it is dropped (not an error)
+                ctx.warning('expression "{}": threshold ignored on a blend suppression of "{}": threshold dropped '
+                            '(SU:94)'.format(expression.name, s.target), key='threshold-dropped',
+                            spec_ref='{}:94'.format(khr.EXPRESSION_SUPPRESSION), subject=expression.name)
         item['amount'] = round(s.amount, 6)
         if s.type == 'block' or (s.type == 'CUSTOM' and s.use_threshold):
             item['threshold'] = round(s.threshold, 6)

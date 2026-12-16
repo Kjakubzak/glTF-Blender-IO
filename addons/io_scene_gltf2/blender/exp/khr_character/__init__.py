@@ -35,6 +35,7 @@ class ExportContext:
         self.strict = export_settings.get('gltf_khr_strict', True)
         self.errors = []
         self.warnings = []
+        self.events = []         # X-1 entries for the export report (export_khr_report)
         self.object_nodes = {}   # object name -> gltf2_io.Node
         self.bone_nodes = {}     # (armature object name, bone name) -> gltf2_io.Node
         self.declared = []       # extension names to list in extensionsUsed
@@ -45,11 +46,28 @@ class ExportContext:
     def scene_data(self):
         return bpy.context.scene.khr_character
 
-    def error(self, rule, message):
-        self.errors.append('{}: {}'.format(rule, message))
+    def event(self, layer, key, text, spec_ref=None, **fields):
+        """Record an exporter transform or check for the report. layer is 'derived' (done by Blender) or
+        'policy' (a choice of this exporter); spec_ref is '<extension>:<line>' at the cited spec revision."""
+        entry = {'layer': layer, 'tool': 'blender', 'key': key, 'text': text}
+        if spec_ref:
+            entry['specRef'] = spec_ref
+        entry.update(fields)
+        self.events.append(entry)
+        return entry
 
-    def warning(self, message):
+    def error(self, rule, message, spec_ref=None, layer='derived'):
+        """A failed rule. With spec_ref the rule implements a spec MUST (shown as a violation); without it,
+        it is this exporter refusing (layer 'derived') or one of its own rules (layer 'policy')."""
+        self.errors.append('{}: {}'.format(rule, message))
+        fields = {'severity': 'error'}
+        if spec_ref:
+            fields['violation'] = True
+        self.event(layer, rule, message, spec_ref, **fields)
+
+    def warning(self, message, key='warning', spec_ref=None, layer='derived', **fields):
         self.warnings.append(message)
+        self.event(layer, key, message, spec_ref, severity='warning', **fields)
 
     def declare(self, name):
         if name not in self.declared:
@@ -183,6 +201,10 @@ class KhrCharacterExportExtension:
     def post_export_hook(self, export_settings):
         if self.ctx is not None:
             self._run('restore')
+            if export_settings.get('gltf_khr_report') and os.path.isfile(export_settings.get('gltf_filepath', '')):
+                from . import report
+                path = export_settings['gltf_filepath']
+                report.write(report.build(self.ctx, path), path)
 
     def gather_gltf_extensions_hook(self, gltf, export_settings):
         self.ctx.gltf = gltf

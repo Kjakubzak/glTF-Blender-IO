@@ -43,6 +43,8 @@ def tree_filter(ctx, vtree):
         if bone is not None and (bone.id_data.name, bone.name) in mapped and not node.keep_tag:
             node.keep_tag = True
             ctx.kept_bones = getattr(ctx, 'kept_bones', 0) + 1
+            ctx.event('derived', 'bone-kept', '{}/{}: non-deform bone kept by the deform-bones filter because a '
+                      'role maps to it'.format(bone.id_data.name, bone.name), subject=bone.name)
 
 
 def root(ctx, gltf):
@@ -66,8 +68,8 @@ def root(ctx, gltf):
                 vocabulary = KNOWN_VOCABULARIES.get(mapping_set.set_id)
                 if vocabulary is not None and entry.role not in vocabulary():
                     # an exporter MUST write only roles that the set's vocabulary defines
-                    ctx.error('mapping', '{}/{}: role {} is not in the vocabulary (dropped)'.format(
-                        ob.name, mapping_set.set_id, entry.role))
+                    ctx.error('mapping', '{}/{}: role {} is not in the vocabulary (dropped, SK:59)'.format(
+                        ob.name, mapping_set.set_id, entry.role), spec_ref=khr.SKELETON_MAPPING + ':59')
                     continue
                 node = ctx.bone_nodes.get((ob.name, entry.bone))
                 if node is None:
@@ -86,7 +88,8 @@ def root(ctx, gltf):
                     (b.name, b.parent.name if b.parent else None, tuple(b.head_local)) for b in ob.data.bones])
                 for p in problems:
                     if not p.startswith('unknown role'):  # already an error above
-                        ctx.warning('{}/vrm1_humanoid: {}'.format(ob.name, p))
+                        ctx.warning('{}/vrm1_humanoid: {}'.format(ob.name, p), key='vocabulary-check', layer='policy',
+                                    subject=ob.name)
     sets = {k: v for k, v in sets.items() if v}
     if sets:
         gltf.extensions[khr.SKELETON_MAPPING] = Extension(khr.SKELETON_MAPPING, {'skeletalRigMappings': sets}, False)

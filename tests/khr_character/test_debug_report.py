@@ -1,0 +1,271 @@
+# Copyright 2018-2021 The glTF-Blender-IO authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# BL-2: export report (X-1 JSON sidecar and HTML page) and structured exporter events.
+# Optional cross-checks against the shared debug-tool folder (vendored copies, reference summariser, goldens):
+#   KHR_DEBUG_SHARED=<folder with x1_summary.py, debug-tokens.json, the schema and goldens/>
+#   KHR_DEBUG_SAMPLES=<folder with the GLBs the goldens were made from>
+
+import hashlib
+import json
+import os
+import subprocess
+import unittest
+
+import bpy
+
+import khr_test_utils as u
+from test_expression import add_expression
+from test_hints import hint_scene
+from test_reference_pose import a_pose_rig
+from test_suppression import suppress
+from io_scene_gltf2.blender.com.khr_character import khr_debug_style as style
+from io_scene_gltf2.blender.com.khr_character import x1_summary
+from io_scene_gltf2.blender.exp.khr_character import ExportContext, features
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+COM = os.path.dirname(x1_summary.__file__)
+with open(os.path.join(HERE, 'data', 'khr-character-semantics-1.schema.json'), encoding='utf-8') as f:
+    SCHEMA = json.load(f)
+# sections a tool adds on top of the reference summariser (shared/README.md), plus toolVersion
+TOOL_KEYS = ('tool', 'toolVersion', 'file', 'derived', 'policy', 'events')
+TYPES = {'object': dict, 'array': list, 'string': str, 'boolean': bool, 'null': type(None),
+         'integer': int, 'number': (int, float)}
+
+
+def schema_errors(value, schema, path='$'):
+    """Errors of value against the draft-07 subset the X-1 schema uses ($ref, type, const, enum, required,
+    properties, items)."""
+    if '$ref' in schema:
+        schema = SCHEMA['definitions'][schema['$ref'].rsplit('/', 1)[1]]
+    out = []
+    if 'type' in schema:
+        kinds = schema['type'] if isinstance(schema['type'], list) else [schema['type']]
+        ok = any(isinstance(value, TYPES[k]) and not (k in ('integer', 'number') and isinstance(value, bool))
+                 for k in kinds)
+        if not ok:
+            return ['{}: {!r} is not {}'.format(path, value, kinds)]
+    if 'const' in schema and value != schema['const']:
+        out.append('{}: {!r} != {!r}'.format(path, value, schema['const']))
+    if 'enum' in schema and value not in schema['enum']:
+        out.append('{}: {!r} not in {}'.format(path, value, schema['enum']))
+    if isinstance(value, dict):
+        out += ['{}: missing {}'.format(path, k) for k in schema.get('required', []) if k not in value]
+        for k, sub in schema.get('properties', {}).items():
+            if k in value:
+                out += schema_errors(value[k], sub, path + '.' + k)
+    if isinstance(value, list) and 'items' in schema:
+        for i, item in enumerate(value):
+            out += schema_errors(item, schema['items'], '{}[{}]'.format(path, i))
+    return out
+
+
+def file_sections(summary):
+    return {k: v for k, v in summary.items() if k not in TOOL_KEYS}
+
+
+def report_paths(glb):
+    base = os.path.splitext(glb)[0]
+    return base + '.khr_report.json', base + '.khr_report.html'
+
+
+def export_with_report(name, **kwargs):
+    for p in report_paths(os.path.join(u.TMP, name + '.glb')):
+        if os.path.exists(p):
+            os.remove(p)
+    glb = u.export(name, export_khr_character=True, export_khr_report=True, **kwargs)
+    json_path, html_path = report_paths(glb)
+    with open(json_path, encoding='utf-8') as f:
+        return glb, json.load(f), html_path
+
+
+def face_scene():
+    """hint_scene() plus a face mesh with three shape-key expressions."""
+    hint_scene()
+    u.shape_key_mesh('Face', ['blink', 'lookUp', 'smile'], location=(0, 0, 0.5))
+    return {k: add_expression(k, (k, 1.0)) for k in ('blink', 'lookUp', 'smile')}
+
+
+class AddRequired:
+    """Test feature that lists one extension in extensionsRequired before the checks run."""
+    name = None
+
+    @classmethod
+    def root(cls, ctx, gltf):
+        gltf.extensions_required = list(gltf.extensions_required or []) + [cls.name]
+
+
+class Report(unittest.TestCase):
+    def setUp(self):
+        u.clear_scene()
+
+    def test_off_by_default(self):
+        bpy.ops.mesh.primitive_cube_add()
+        glb = u.export('report_off', export_khr_character=True)
+        for p in report_paths(glb):
+            self.assertFalse(os.path.exists(p))
+
+    def test_json_matches_schema_and_reference_summary(self):
+        e = face_scene()
+        suppress(e['blink'], 'lookUp', 'block', 1.0, threshold=0.0)
+        glb, report, _html = export_with_report('report_schema', export_cameras=True)
+        self.assertEqual(schema_errors(report, SCHEMA), [])
+        self.assertEqual(report['tool'], 'blender')
+        self.assertEqual(report['file']['state'], 'written')
+        self.assertEqual(report['file']['name'], 'report_schema.glb')
+        with open(glb, 'rb') as f:
+            raw = f.read()
+        self.assertEqual(report['file']['sha256'], hashlib.sha256(raw).hexdigest())
+        self.assertRegex(report['file']['writtenAt'], r'^\d\d:\d\d$')
+        reference = x1_summary.summary(u.Glb(glb).json, 'report_schema.glb', None, 'blender')
+        self.assertEqual(file_sections(report), file_sections(reference))
+        self.assertEqual(report['expressions']['count'], 3)
+        self.assertEqual([c['displayName'] for c in report['cameraHints']['items']], ['full_body', 'Close-up'])
+        for entry in report['derived'] + report['policy'] + report['events']:
+            self.assertEqual(entry['tool'], 'blender')
+        self.assertIn('khr-character-never-required', [p['key'] for p in report['policy']])
+
+    def test_reference_summariser_cross_check(self):
+        shared = os.environ.get('KHR_DEBUG_SHARED')
+        if not shared:
+            self.skipTest('KHR_DEBUG_SHARED is not set')
+        face_scene()
+        glb, report, _html = export_with_report('report_cross')
+        r = subprocess.run(['python3', '-I', os.path.join(shared, 'x1_summary.py'), glb],
+                           capture_output=True, text=True, check=True)
+        self.assertEqual(file_sections(report), file_sections(json.loads(r.stdout)))
+
+    def test_blend_threshold_is_dropped_with_an_event(self):
+        e = face_scene()
+        suppress(e['blink'], 'lookUp', 'blend', 0.5, threshold=0.3, use_threshold=True)
+        glb, report, _html = export_with_report('report_threshold')
+        dropped = [x for x in report['events'] if x['key'] == 'threshold-dropped']
+        self.assertEqual(len(dropped), 1)
+        self.assertEqual(dropped[0]['layer'], 'derived')
+        self.assertEqual(dropped[0]['specRef'], 'KHR_character_expression_suppression:94')
+        self.assertIn('threshold dropped (SU:94)', dropped[0]['text'])
+        self.assertNotIn('violation', dropped[0])
+        sup = report['expressions']['items'][0]['suppressions']
+        self.assertEqual(sup, [{'target': 1, 'type': 'blend', 'amount': 0.5}])
+        self.assertEqual(report['issues'], [])
+
+    def test_exporter_transform_events(self):
+        face_scene()
+        rig, _expected = a_pose_rig()
+        bpy.context.view_layer.objects.active = rig
+        self.assertEqual(bpy.ops.khr_character.make_t_pose('EXEC_DEFAULT'), {'FINISHED'})
+        _glb, report, html_path = export_with_report('report_events', export_cameras=True)
+        keys = [x['key'] for x in report['events']]
+        self.assertEqual(keys.count('shape-key-animation'), 3)
+        self.assertEqual(keys.count('camera-moved'), 2)
+        self.assertEqual(keys.count('reference-pose-sliced'), 1)
+        layers = {x['key']: x['layer'] for x in report['events']}
+        self.assertEqual(layers['expressions-after-clips'], 'policy')
+        self.assertEqual(layers['reference-poses-last'], 'policy')
+        self.assertEqual(layers['camera-moved'], 'derived')
+        with open(html_path, encoding='utf-8') as f:
+            html = f.read()
+        self.assertIn('sliced to its first key', html)
+
+    def test_hint_in_required_cites_each_hint(self):
+        bpy.ops.mesh.primitive_cube_add()
+        for name, ref in (('KHR_node_camera_hint', 'CAM:31'), ('KHR_node_visibility_hint', 'NVH:34'),
+                          ('KHR_mesh_primitive_visibility_hint', 'PVH:32')):
+            with self.subTest(hint=name):
+                AddRequired.name = name
+                features.FEATURES.insert(0, AddRequired)
+                try:
+                    with self.assertRaisesRegex(RuntimeError, ref):
+                        u.export('hint_required_strict', export_khr_character=True)
+                    _glb, report, _html = export_with_report('hint_required', export_khr_strict=False)
+                finally:
+                    features.FEATURES.remove(AddRequired)
+                checks = [x for x in report['events'] if x['key'] == 'hint-required']
+                self.assertEqual(len(checks), 1)
+                self.assertTrue(checks[0]['violation'])
+                self.assertEqual(checks[0]['severity'], 'error')
+                self.assertEqual(checks[0]['specRef'], '{}:{}'.format(name, ref.split(':')[1]))
+                self.assertIn(ref, checks[0]['text'])
+
+    def test_html_is_offline_styled_and_escaped(self):
+        e = face_scene()
+        e['smile'].name = '<b>smile</b>'
+        _glb, report, html_path = export_with_report('report_html')
+        with open(html_path, encoding='utf-8') as f:
+            html = f.read()
+        self.assertTrue(html.startswith('<!DOCTYPE html>'))
+        for word in ('File', 'Exporter transforms', 'Policy and checks', style.VERSION, 'report_html.glb',
+                     style.TOKENS['panel']['background'], style.TOKENS['classes']['file']['fill']):
+            self.assertIn(word, html)
+        self.assertNotIn('<b>smile</b>', html)
+        self.assertIn('&lt;b&gt;smile&lt;/b&gt;', html)
+        for bad in ('http://', 'https://', '<link', ' src=', u.TMP):
+            self.assertNotIn(bad, html)
+
+    def test_style_tokens_and_linear_colours(self):
+        self.assertEqual(style.VERSION, 'khr-debug-tokens/1')
+        self.assertEqual(style.TOKENS['specRevision'], 'd854c22f')
+        self.assertEqual(style.linear('#FFFFFF'), (1.0, 1.0, 1.0, 1.0))
+        self.assertEqual(style.linear('#000000', 0.5), (0.0, 0.0, 0.0, 0.5))
+        _r, g, b, _a = style.linear('#0072B2')
+        self.assertAlmostEqual(g, 0.1683, places=3)
+        self.assertAlmostEqual(b, 0.4452, places=3)
+        self.assertEqual(style.badge('derived'), 'BLENDER')
+        self.assertEqual(style.short_ref('KHR_character_expression_suppression:94'), 'SU:94')
+        self.assertEqual(style.short_ref('KHR_node_camera_hint:31'), 'CAM:31')
+
+    def test_context_event_api(self):
+        ctx = ExportContext({})
+        ctx.event('derived', 'shape-key-animation', 'two keys', subject='blink', value=1.0)
+        ctx.error('hint-required', 'listed (CAM:31)', spec_ref='KHR_node_camera_hint:31')
+        ctx.warning('plain warning')
+        self.assertEqual(ctx.errors, ['hint-required: listed (CAM:31)'])
+        self.assertEqual(ctx.warnings, ['plain warning'])
+        self.assertEqual(ctx.events[0], {'layer': 'derived', 'tool': 'blender', 'key': 'shape-key-animation',
+                                         'text': 'two keys', 'subject': 'blink', 'value': 1.0})
+        self.assertEqual(ctx.events[1]['severity'], 'error')
+        self.assertTrue(ctx.events[1]['violation'])
+        self.assertEqual(ctx.events[2]['severity'], 'warning')
+        self.assertEqual(ctx.events[2]['layer'], 'derived')
+
+    def test_vendored_files_match_shared(self):
+        shared = os.environ.get('KHR_DEBUG_SHARED')
+        if not shared:
+            self.skipTest('KHR_DEBUG_SHARED is not set')
+        for mine, theirs in ((os.path.join(COM, 'x1_summary.py'), 'x1_summary.py'),
+                             (os.path.join(COM, 'debug-tokens.json'), 'debug-tokens.json'),
+                             (os.path.join(HERE, 'data', 'khr-character-semantics-1.schema.json'),
+                              'khr-character-semantics-1.schema.json')):
+            with open(mine, 'rb') as a, open(os.path.join(shared, theirs), 'rb') as b:
+                self.assertEqual(a.read(), b.read(), theirs)
+
+    def test_vendored_summariser_matches_goldens(self):
+        shared, samples = os.environ.get('KHR_DEBUG_SHARED'), os.environ.get('KHR_DEBUG_SAMPLES')
+        if not shared or not samples:
+            self.skipTest('KHR_DEBUG_SHARED or KHR_DEBUG_SAMPLES is not set')
+        checked = 0
+        for name in sorted(os.listdir(os.path.join(shared, 'goldens'))):
+            glb = os.path.join(samples, name.replace('.semantics.json', '.glb'))
+            if not os.path.exists(glb):
+                continue
+            with open(os.path.join(shared, 'goldens', name), encoding='utf-8') as f:
+                golden = json.load(f)
+            gltf, _raw = x1_summary.load(glb)
+            self.assertEqual(file_sections(x1_summary.summary(gltf)), file_sections(golden), name)
+            checked += 1
+        self.assertGreater(checked, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

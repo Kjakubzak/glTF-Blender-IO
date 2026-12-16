@@ -15,6 +15,10 @@
 # Cross-feature validation rules (strict mode turns them into export errors).
 
 from ...com import khr_character as khr
+from ...com.khr_character import khr_debug_style as style
+
+# Spec line (at d854c22f) of each hint's "MUST NOT list it in extensionsRequired"
+HINT_NOT_REQUIRED_LINE = {khr.CAMERA_HINT: 31, khr.NODE_VISIBILITY_HINT: 34, khr.PRIMITIVE_VISIBILITY_HINT: 32}
 
 
 def validate(ctx, gltf):
@@ -25,4 +29,6 @@ def validate(ctx, gltf):
             ctx.error('declaration', '{} is not listed in extensionsUsed'.format(name))
     for name in khr.HINT_EXTENSIONS:
         if name in required:
-            ctx.error('hint-required', '{} must not be listed in extensionsRequired'.format(name))
+            ref = '{}:{}'.format(name, HINT_NOT_REQUIRED_LINE[name])
+            ctx.error('hint-required', '{} must not be listed in extensionsRequired ({})'.format(
+                name, style.short_ref(ref)), spec_ref=ref)

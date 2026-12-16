@@ -1110,6 +1110,15 @@ class ExportGLTF2_Base(ConvertGLTF2_Base):
         default=True
     )
 
+    export_khr_report: BoolProperty(
+        name='Write Semantic Report',
+        description=(
+            'Write <name>.khr_report.json and <name>.khr_report.html next to the exported file: what the file '
+            'says, what the exporter did, and which exporter rules applied'
+        ),
+        default=False
+    )
+
     export_loglevel: IntProperty(
         name='Log Level',
         description="Log Level",
@@ -1396,6 +1405,7 @@ class ExportGLTF2_Base(ConvertGLTF2_Base):
 
         export_settings['gltf_khr_character'] = self.export_khr_character
         export_settings['gltf_khr_strict'] = self.export_khr_strict
+        export_settings['gltf_khr_report'] = self.export_khr_report
 
         # gltfpack stuff
         export_settings['gltf_use_gltfpack'] = self.export_use_gltfpack

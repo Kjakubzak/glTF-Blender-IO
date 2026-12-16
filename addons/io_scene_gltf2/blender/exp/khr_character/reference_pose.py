@@ -108,14 +108,21 @@ def gltf(ctx, scenes, animations):
         if animation.name in flagged and not any(animation is a for a in expression_animations):
             slice_to_reference_pose(animation, flagged[animation.name], ctx)
             found.add(animation.name)
+            ctx.event('derived', 'reference-pose-sliced', '"{}" ({}): sliced to its first key, {} TRS channel(s) '
+                      'kept'.format(animation.name, flagged[animation.name], len(animation.channels)),
+                      subject=animation.name)
             if not animation.channels:
                 ctx.error('reference-pose', '{}: no node translation, rotation or scale channel'.format(
                     animation.name))
     for name in sorted(set(flagged) - found):
         ctx.warning('reference pose "{}" was not exported as an animation (use export_animation_mode ACTIONS, '
-                    'or NLA_TRACKS with the action as the only strip of a track)'.format(name))
+                    'or NLA_TRACKS with the action as the only strip of a track)'.format(name),
+                    key='reference-pose-not-exported', subject=name)
     ordered = sorted(animations, key=lambda a: (pose_label(a) is not None,
                                                 POSE_ORDER.get(pose_label(a), 3) if pose_label(a) else 0))
+    if found:
+        ctx.event('policy', 'reference-poses-last', '{} reference pose(s) moved to the end of the animation '
+                  'list'.format(len(found)), khr.EXPRESSION + ':117')
     animations[:] = ordered
 
 
@@ -133,7 +140,7 @@ def validate(ctx, gltf_root):
         for other, other_nodes in seen.get(label, []):
             if nodes & other_nodes:  # the same skeleton; separate rigs may each have their own
                 ctx.error('reference-pose', 'poseType {} is exported twice for one skeleton ({} and {}); consumers '
-                          'use the first'.format(label, other, animation.name))
+                          'use the first'.format(label, other, animation.name), layer='policy')
         seen.setdefault(label, []).append((animation.name, nodes))
         if not label:
             ctx.error('reference-pose', '{}: empty poseType'.format(animation.name))
