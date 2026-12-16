@@ -184,7 +184,7 @@ def summary(gltf, name=None, sha256=None, tool='reference'):
     issues = []
     if designation['legacyObject']:
         issues.append({'code': 'KHR_CHARACTER_LEGACY_OBJECT', 'severity': 'error',
-                       'pointer': '/extensions/KHR_character', 'specRef': 'KHR_character:37'})
+                       'pointer': '/extensions/KHR_character', 'specRef': 'KHR_character:39'})
     for h in HINT_NOT_REQUIRED:
         if h in required:
             issues.append({'code': 'PROHIBITED_EXTENSION_REQUIRED', 'severity': 'error',
@@ -202,7 +202,7 @@ def summary(gltf, name=None, sha256=None, tool='reference'):
                       'specRef': 'KHR_node_camera_hint:103'})
     if expressions:
         notes.append({'text': 'How expression results combine with other writers is left to the host',
-                      'specRef': 'KHR_character_expression:205'})
+                      'specRef': 'KHR_character_expression:264'})
 
     return {
         'schema': SCHEMA,

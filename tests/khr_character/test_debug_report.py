@@ -279,10 +279,11 @@ class Report(unittest.TestCase):
         self.assertEqual(s['nodeVisibilityHints']['items'][0]['displayName'], 'hips')
         self.assertEqual(s['primitiveVisibilityHints']['items'][0]['displayName'], 'Hair')
         self.assertEqual([n['specRef'] for n in s['notes']], ['KHR_node_camera_hint:103',
-                                                              'KHR_character_expression:205'])
+                                                              'KHR_character_expression:264'])
         legacy = x1_summary.summary({'extensionsUsed': ['KHR_character'], 'extensions': {'KHR_character': {}}})
         self.assertTrue(legacy['designation']['legacyObject'])
         self.assertEqual(legacy['issues'][0]['code'], 'KHR_CHARACTER_LEGACY_OBJECT')
+        self.assertEqual(legacy['issues'][0]['specRef'], 'KHR_character:39')
 
     def test_context_event_api(self):
         ctx = ExportContext({})
