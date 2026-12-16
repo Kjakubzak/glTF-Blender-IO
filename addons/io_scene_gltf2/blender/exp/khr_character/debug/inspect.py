@@ -36,6 +36,22 @@ CATEGORY = 'KHR'
 SHAPE_KEY_DURATION = 1.0  # expression.DURATION
 _PREVIEWS = {}  # scene name -> last preview export (not saved with the .blend)
 _LIST_ROWS = {}  # scene name -> expression rows of the current redraw (the list draws one item per call)
+# scene name -> predict() result for one redraw: KHR_PT_inspect (drawn before its sub-panels) drops it at the
+# start of each sidebar redraw; Python edits to the authoring PropertyGroups do not tag the depsgraph, so a
+# depsgraph handler alone would leave it stale.
+_PREDICTIONS = {}
+
+
+def invalidate(*_args):
+    _PREDICTIONS.clear()
+    _LIST_ROWS.clear()
+
+
+def cached(scene):
+    """predict(scene), computed once per redraw (panels and the overlay read it many times)."""
+    if scene.name not in _PREDICTIONS:
+        _PREDICTIONS[scene.name] = predict(scene)
+    return _PREDICTIONS[scene.name]
 
 
 def preview(scene):
@@ -109,7 +125,7 @@ def predict(scene):
         if ob.type != 'CAMERA' or not h.enabled:
             continue
         cams.append({'object': ob.name, 'role': h.role.strip(), 'label': h.label, 'displayName': _hint_display(ob),
-                     'projection': 'orthographic' if ob.data.type == 'ORTHO' else 'perspective',
+                     'projection': {'ORTHO': 'orthographic', 'PERSP': 'perspective'}.get(ob.data.type),
                      'target': h.target.name if h.target else None,
                      'targetBone': h.target_bone if h.target and h.target.type == 'ARMATURE' else '',
                      'keepCore': h.keep_core_camera, 'sourceAspect': h.source_aspect,
@@ -180,6 +196,7 @@ class KHR_OT_inspect_preview(bpy.types.Operator):
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         _PREVIEWS[context.scene.name] = {'time': summary['file']['writtenAt'], 'path': path, 'summary': summary}
+        invalidate()
         failed = sum(1 for x in summary['events'] if x.get('severity') == 'error')
         self.report({'WARNING'} if failed else {'INFO'},
                     'Preview export written at {}: {} failed rule(s)'.format(summary['file']['writtenAt'], failed))
@@ -278,6 +295,7 @@ class KHR_PT_inspect(bpy.types.Panel):
     bl_category = CATEGORY
 
     def draw(self, context):
+        invalidate()
         layout = self.layout
         scene = context.scene
         p = preview(scene)
@@ -321,7 +339,7 @@ class KHR_PT_inspect_designation(_Section, bpy.types.Panel):
         _what(layout, 'Marks the file as a character: a listing, never an object (CH:37)')
         _header(layout, scene)
         p = preview(scene)
-        d = p['summary']['designation'] if p else predict(scene)['designation']
+        d = p['summary']['designation'] if p else cached(scene)['designation']
         _row(layout, 'KHR_character export option', 'listed in extensionsUsed' if d['listed'] else 'not listed',
              'never in extensionsRequired', 'CHECKBOX_HLT', 'FILE_BLANK', 'PREFERENCES')
         _row(layout, '', 'listing-only', '')
@@ -332,7 +350,7 @@ class KHR_PT_inspect_designation(_Section, bpy.types.Panel):
 
 
 def _expression_rows(scene):
-    rows = {x['name']: x for x in predict(scene)['expressions']}
+    rows = {x['name']: x for x in cached(scene)['expressions']}
     rows.update({x['name']: x for x in (_written(scene, 'expressions') or [])})
     return rows
 
@@ -371,7 +389,7 @@ class KHR_PT_inspect_expressions(_Section, bpy.types.Panel):
         _LIST_ROWS[scene.name] = _expression_rows(scene)
         layout.template_list('KHR_UL_inspect_expressions', '', sc, 'expressions', sc, 'active_expression', rows=5)
         e = sc.expressions[min(sc.active_expression, len(sc.expressions) - 1)]
-        predicted = {x['name']: x for x in predict(scene)['expressions']}[e.name] if e.name else None
+        predicted = {x['name']: x for x in cached(scene)['expressions']}[e.name] if e.name else None
         written = {x['name']: x for x in (_written(scene, 'expressions') or [])}.get(e.name)
         box = layout.box()
         x = written or predicted or {}
@@ -420,7 +438,7 @@ class KHR_PT_inspect_mapping(_Section, bpy.types.Panel):
         if not len(sc.mapping_sets):
             _empty(layout, 'No expression mapping yet', 'Scene properties > KHR_character Expression Mapping')
             return
-        predicted = predict(scene)
+        predicted = cached(scene)
         index = {x['name']: x['index'] for x in predicted['expressions']}
         _header(layout, scene)
         for s, info in zip(sc.mapping_sets, predicted['mappings']):
@@ -447,7 +465,7 @@ class KHR_PT_inspect_skeleton(_Section, bpy.types.Panel):
         layout = self.layout
         scene = context.scene
         _what(layout, 'Role → bone associations; set selection is host-defined (SK:45)')
-        skeletons = predict(scene)['skeletons']
+        skeletons = cached(scene)['skeletons']
         if not skeletons:
             _empty(layout, 'No skeleton mapping yet', 'Select the armature: Armature properties > Auto-Map')
             return
@@ -495,7 +513,7 @@ class KHR_PT_inspect_reference_poses(_Section, bpy.types.Panel):
         layout = self.layout
         scene = context.scene
         _what(layout, 'Tagged animations; tagging changes no playback (RP)')
-        poses = predict(scene)['referencePoses']
+        poses = cached(scene)['referencePoses']
         if not poses:
             _empty(layout, 'No reference poses yet', 'Armature properties > Make T-Pose or Capture Reference Pose')
             return
@@ -518,14 +536,14 @@ class KHR_PT_inspect_hints(_Section, bpy.types.Panel):
 
     @staticmethod
     def count(context):
-        p = predict(context.scene)
+        p = cached(context.scene)
         return sum(len(p[k]) for k in ('cameraHints', 'lookAtMarkers', 'nodeVisibilityHints',
                                        'primitiveVisibilityHints'))
 
     def draw(self, context):
         layout = self.layout
         scene = context.scene
-        p = predict(scene)
+        p = cached(scene)
         _what(layout, 'Advisory; framing and aspect are host-defined (CAM:25)')
         if not any(p[k] for k in ('cameraHints', 'lookAtMarkers', 'nodeVisibilityHints', 'primitiveVisibilityHints')):
             _empty(layout, 'No hints yet', 'Object properties > KHR_character Hints')
@@ -545,7 +563,7 @@ class KHR_PT_inspect_hints(_Section, bpy.types.Panel):
                                                                             'choice only' if star else ''),
                       icon='OUTLINER_OB_CAMERA')
             _row(box, c['object'], 'node #{} {}'.format(w['node'], w['projection'] or 'no projection') if w else
-                 c['projection'], 'S40 ok' if c['aspectOk'] else 'S40 fails (aspect)', 'OBJECT_DATA', 'FILE_BLANK',
+                 c['projection'] or 'no projection (camera type not exported)', 'S40 ok' if c['aspectOk'] else 'S40 fails (aspect)', 'OBJECT_DATA', 'FILE_BLANK',
                  'PREFERENCES')
             _row(box, 'camera kept on node' if c['keepCore'] else 'camera moved into the hint',
                  'subject #{}'.format(w['targetNode']) if w and w['targetNode'] is not None else
@@ -617,6 +635,7 @@ classes = (
 @bpy.app.handlers.persistent
 def _forget_previews(_dummy):
     _PREVIEWS.clear()
+    invalidate()
 
 
 def register():
@@ -629,6 +648,6 @@ def unregister():
     if _forget_previews in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_forget_previews)
     _PREVIEWS.clear()
-    _LIST_ROWS.clear()
+    invalidate()
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

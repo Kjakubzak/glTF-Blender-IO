@@ -17,13 +17,14 @@
 # headless; the gpu/blf drawing itself needs a window and is not exercised here.
 
 import math
+import types
 import unittest
 
 import bpy
 
 import khr_test_utils as u
 from test_debug_inspect import prefs, rich_scene
-from io_scene_gltf2.blender.exp.khr_character.debug import overlay
+from io_scene_gltf2.blender.exp.khr_character.debug import inspect, khr_debug_style as style, overlay
 
 
 def items(kind=None):
@@ -60,6 +61,63 @@ class Overlay(unittest.TestCase):
     def test_draw_callbacks_return_without_a_region(self):
         overlay.draw_view()
         overlay.draw_pixel()
+
+    def test_draw_callbacks_return_when_the_overlay_is_off(self):
+        rich_scene()
+        context = types.SimpleNamespace(window_manager=bpy.context.window_manager, region=object(),
+                                        region_data=object(), scene=bpy.context.scene,
+                                        preferences=bpy.context.preferences)
+        collect = overlay.collect
+
+        def fail(_context):
+            raise AssertionError('collect() called while the overlay is off')
+        overlay.collect = fail
+        try:
+            self.assertFalse(bpy.context.window_manager.khr_debug.overlay)
+            overlay.draw_view(context)
+            overlay.draw_pixel(context)
+        finally:
+            overlay.collect = collect
+
+    def test_handlers_resync_after_file_load(self):
+        wm = bpy.context.window_manager
+        self.assertIn(overlay.on_load, bpy.app.handlers.load_post)
+        wm.khr_debug.overlay = True
+        overlay._disable()
+        overlay.on_load(None)
+        self.assertEqual(len(overlay.handlers()), 2)
+        wm.khr_debug.overlay = False
+        overlay._enable()
+        overlay.on_load(None)
+        self.assertEqual(overlay.handlers(), [])
+        prefs().khr_character_debug_ui = False
+        self.assertNotIn(overlay.on_load, bpy.app.handlers.load_post)
+
+    def test_line_and_text_colours_share_the_srgb_convention(self):
+        for cls in ('file', 'derived', 'policy', 'violation', 'warning', 'specCalc'):
+            self.assertEqual(overlay.line_colour(cls), style.srgb(style.CLASSES[cls]['fill'], 0.95))
+            self.assertEqual(overlay.text_colour(cls), style.srgb(style.CLASSES[cls]['text']))
+
+    def test_pano_camera_has_no_projection(self):
+        rich_scene()
+        cam = bpy.data.objects['full_body']
+        cam.data.type = 'PANO'
+        self.assertIsNone(overlay.predicted_projection(cam, bpy.context.scene))
+        frusta = {x['object'] for x in items('projection')}
+        self.assertNotIn('full_body', frusta)
+        self.assertIn('portrait', frusta)
+        label = next(x for x in items('hint-label') if x['object'] == 'full_body')
+        self.assertEqual(label['text'], 'full_body · full_body')
+        self.assertIsNone(next(c for c in inspect.predict(bpy.context.scene)['cameraHints']
+                               if c['object'] == 'full_body')['projection'])
+
+    def test_projection_stays_predicted_after_a_preview(self):
+        rich_scene()
+        bpy.context.window_manager.operator_properties_last('export_scene.gltf').export_cameras = True
+        self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        for x in items('projection'):
+            self.assertTrue(x['dashed'])
+            self.assertTrue(x['text'].startswith('FILE (predicted)'), x['text'])
 
     def test_role_labels_on_bones(self):
         rig = rich_scene()

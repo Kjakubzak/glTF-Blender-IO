@@ -87,7 +87,9 @@ class Layout:
         object.__setattr__(self, name, value)
 
 
-def draw_all(test, context):
+def draw_all(test, context, invalidate=True):
+    if invalidate:
+        inspect.invalidate()
     texts, errors = [], []
     for name in PANELS:
         cls = getattr(bpy.types, name)
@@ -228,6 +230,30 @@ class Inspect(unittest.TestCase):
         self.assertIn('notARole: not in vrm1_humanoid → dropped by the exporter (SK:59)', texts)
         self.assertNotIn('<ALERT>', texts)
         self.assertIn('Entry → animation; identity is the index (EX:106)', texts)
+
+    def test_prediction_is_cached_until_the_scene_changes(self):
+        rich_scene()
+        prefs().khr_character_debug_ui = True
+        calls = []
+        predict = inspect.predict
+
+        def counting(scene):
+            calls.append(scene.name)
+            return predict(scene)
+        inspect.predict = counting
+        try:
+            inspect.invalidate()
+            first = inspect.cached(bpy.context.scene)
+            self.assertIs(inspect.cached(bpy.context.scene), first)
+            self.assertEqual(len(calls), 1)
+            draw_all(self, bpy.context, invalidate=False)  # one sidebar redraw: one prediction
+            self.assertEqual(len(calls), 2)
+            bpy.context.scene.khr_character.expressions['blink'].name = 'blinkRenamed'
+            texts = draw_all(self, bpy.context, invalidate=False)
+            self.assertIn('#0 blinkRenamed', texts)
+            self.assertEqual(len(calls), 3)
+        finally:
+            inspect.predict = predict
 
     def test_panels_draw_empty_scene_with_next_steps(self):
         prefs().khr_character_debug_ui = True

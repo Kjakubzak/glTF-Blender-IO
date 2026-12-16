@@ -35,6 +35,7 @@ from . import khr_debug_style as style
 MAX_ROLE_LABELS = 80  # above this, labels show only for selected armatures
 CROSS = 0.03
 _handlers = []
+_frame = []  # items collected by draw_view() for the draw_pixel() call of the same viewport redraw
 
 
 def handlers():
@@ -72,8 +73,11 @@ class KHR_DebugOverlaySettings(bpy.types.PropertyGroup):
 
 
 def predicted_projection(ob, scene):
-    """The glTF camera the exporter writes for a Blender camera (blender/exp/cameras.py)."""
+    """The glTF camera the exporter writes for a Blender camera (blender/exp/cameras.py), or None: only
+    perspective and orthographic cameras are exported."""
     cam, r = ob.data, scene.render
+    if cam.type not in ('PERSP', 'ORTHO'):
+        return None
     width, height = r.resolution_x * r.pixel_aspect_x, r.resolution_y * r.pixel_aspect_y
     if cam.type == 'ORTHO':
         square = max(width, height)
@@ -117,9 +121,10 @@ def _blender_camera_text(cam):
 
 def collect(context):
     """Overlay items: dicts with kind, cls (token class), text, pos (world) and/or lines (world segments)."""
+    inspect.invalidate()
     scene = context.scene
     settings = context.window_manager.khr_debug
-    predicted = inspect.predict(scene)
+    predicted = inspect.cached(scene)
     out = []
     if settings.roles:
         for s in predicted['skeletons']:
@@ -156,13 +161,16 @@ def collect(context):
             out.append({'kind': 'blender-camera', 'cls': 'derived', 'object': ob.name, 'pos': pos,
                         'text': _blender_camera_text(ob.data)})
             projection = predicted_projection(ob, scene)
-            lines, corner = _frustum(ob, projection, ob.data.display_size)
-            detail = ('yfov {:.1f}° · aspect {:.3f}'.format(math.degrees(projection['yfov']), projection['aspectRatio'])
-                      if projection['type'] == 'perspective' else
-                      'xmag {:.3f} · ymag {:.3f}'.format(projection['xmag'], projection['ymag']))
-            out.append({'kind': 'projection', 'cls': 'file', 'object': ob.name, 'pos': corner, 'lines': lines,
-                        'dashed': not written, 'projection': projection,
-                        'text': '{}  {} {}'.format(inspect._file_word(scene), projection['type'], detail)})
+            if projection is not None:
+                # always the prediction: it is recomputed from the scene, never read from a written file
+                lines, corner = _frustum(ob, projection, ob.data.display_size)
+                detail = ('yfov {:.1f}° · aspect {:.3f}'.format(math.degrees(projection['yfov']),
+                                                               projection['aspectRatio'])
+                          if projection['type'] == 'perspective' else
+                          'xmag {:.3f} · ymag {:.3f}'.format(projection['xmag'], projection['ymag']))
+                out.append({'kind': 'projection', 'cls': 'file', 'object': ob.name, 'pos': corner, 'lines': lines,
+                            'dashed': True, 'projection': projection,
+                            'text': 'FILE (predicted)  {} {}'.format(projection['type'], detail)})
             if not c['aspectOk']:
                 out.append({'kind': 'policy-badge', 'cls': 'policy', 'object': ob.name, 'pos': pos,
                             'text': 'POLICY  S40: source aspect differs from the render aspect'})
@@ -189,8 +197,16 @@ def collect(context):
     return out
 
 
-# Drawing. Line colours use linear floats from the tokens; whether the overlay shader expects linear or
-# display-space input in Blender 5.2 has not been verified. Text uses the tokens' panel text colours.
+# Drawing. The builtin POLYLINE_UNIFORM_COLOR shader, like blf text, takes sRGB colours: its fragment shader
+# passes the colour through blender_srgb_to_framebuffer_space(), which linearises it only for an sRGB target.
+
+def line_colour(cls):
+    return style.srgb(style.CLASSES[cls]['fill'], 0.95)
+
+
+def text_colour(cls):
+    return style.srgb(style.CLASSES[cls]['text'])
+
 
 def _dashes(lines, dash=0.04):
     out = []
@@ -200,12 +216,18 @@ def _dashes(lines, dash=0.04):
     return out
 
 
-def draw_view():
-    context = bpy.context
-    if context.region_data is None or not hasattr(context.window_manager, 'khr_debug'):
+def _active(context):
+    settings = getattr(context.window_manager, 'khr_debug', None)
+    return settings is not None and settings.overlay and context.region_data is not None
+
+
+def draw_view(context=None):
+    context = context or bpy.context
+    if not _active(context):
         return
     groups = {}
-    for x in collect(context):
+    _frame[:] = collect(context)
+    for x in _frame:
         if x.get('lines'):
             key = (x['cls'], bool(x.get('dashed')))
             groups.setdefault(key, []).extend(_dashes(x['lines']) if x.get('dashed') else x['lines'])
@@ -214,7 +236,7 @@ def draw_view():
     shader.uniform_float('viewportSize', gpu.state.viewport_get()[2:])
     shader.uniform_float('lineWidth', 2.0)
     for (cls, _dashed), lines in groups.items():
-        shader.uniform_float('color', style.linear(style.CLASSES[cls]['fill'], 0.95))
+        shader.uniform_float('color', line_colour(cls))
         batch_for_shader(shader, 'LINES', {'pos': [p for seg in lines for p in seg]}).draw(shader)
     gpu.state.blend_set('NONE')
 
@@ -225,12 +247,12 @@ def _text(font, x, y, text, colour):
     blf.draw(font, text)
 
 
-def draw_pixel():
+def draw_pixel(context=None):
     from bpy_extras.view3d_utils import location_3d_to_region_2d
-    context = bpy.context
-    region, rv3d = context.region, context.region_data
-    if rv3d is None or not hasattr(context.window_manager, 'khr_debug'):
+    context = context or bpy.context
+    if not _active(context):
         return
+    region, rv3d = context.region, context.region_data
     font = 0
     scale = context.preferences.system.ui_scale
     size = style.PANEL['fontSizeSmall'] * scale
@@ -239,7 +261,8 @@ def draw_pixel():
     blf.shadow(font, 5, 0.0, 0.0, 0.0, 0.9)
     blf.shadow_offset(font, 1, -1)
     stacked = {}
-    for x in collect(context):
+    frame, _frame[:] = (list(_frame) or collect(context)), []
+    for x in frame:
         if 'pos' not in x:
             continue
         p = location_3d_to_region_2d(region, rv3d, x['pos'])
@@ -249,15 +272,15 @@ def draw_pixel():
         row = stacked.get(key, 0)
         stacked[key] = row + 1
         y = p.y + 8 * scale - row * (size + 4 * scale)
-        _text(font, p.x + 8 * scale, y, x['text'], style.srgb(style.CLASSES[x['cls']]['text']))
+        _text(font, p.x + 8 * scale, y, x['text'], text_colour(x['cls']))
         if x.get('caption'):
             stacked[key] += 1
-            _text(font, p.x + 8 * scale, y - size - 4 * scale, x['caption'], style.srgb(style.CLASSES['host']['text']))
+            _text(font, p.x + 8 * scale, y - size - 4 * scale, x['caption'], text_colour('host'))
     lines = ['KHR overlay · ' + inspect._file_word(context.scene),
              'HOST-DEFINED: framing, aspect, transitions (CAM:25, CAM:131)']
     for i, line in enumerate(lines):
         _text(font, 16 * scale, 16 * scale + (len(lines) - 1 - i) * (size + 6 * scale), line,
-              style.srgb(style.PANEL['textSecondary'] if i == 0 else style.CLASSES['host']['text']))
+              style.srgb(style.PANEL['textSecondary']) if i == 0 else text_colour('host'))
     blf.disable(font, blf.SHADOW)
 
 
@@ -270,6 +293,16 @@ def _enable():
 def _disable():
     while _handlers:
         bpy.types.SpaceView3D.draw_handler_remove(_handlers.pop(), 'WINDOW')
+
+
+@bpy.app.handlers.persistent
+def on_load(_dummy):
+    """Match the draw handlers to the overlay setting after a file load (handlers outlive files)."""
+    settings = getattr(bpy.context.window_manager, 'khr_debug', None)
+    if settings is not None and settings.overlay:
+        _enable()
+    else:
+        _disable()
 
 
 class KHR_PT_inspect_overlay(inspect._Section, bpy.types.Panel):
@@ -297,9 +330,12 @@ def register():
     bpy.utils.register_class(KHR_DebugOverlaySettings)
     bpy.utils.register_class(KHR_PT_inspect_overlay)
     bpy.types.WindowManager.khr_debug = bpy.props.PointerProperty(type=KHR_DebugOverlaySettings)
+    bpy.app.handlers.load_post.append(on_load)
 
 
 def unregister():
+    if on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(on_load)
     _disable()
     wm = bpy.context.window_manager
     if wm is not None:  # the settings outlive the type; start from the defaults when registered again
