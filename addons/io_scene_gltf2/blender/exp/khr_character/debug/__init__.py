@@ -26,8 +26,9 @@ def register():
     global _registered
     if _registered:
         return
-    from . import inspect
+    from . import inspect, overlay
     inspect.register()
+    overlay.register()
     _registered = True
 
 
@@ -35,6 +36,7 @@ def unregister():
     global _registered
     if not _registered:
         return
-    from . import inspect
+    from . import inspect, overlay
+    overlay.unregister()
     inspect.unregister()
     _registered = False

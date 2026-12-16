@@ -32,7 +32,7 @@ from io_scene_gltf2.blender.exp.khr_character.debug import summary as x1_summary
 
 PANELS = ('KHR_PT_inspect', 'KHR_PT_inspect_designation', 'KHR_PT_inspect_expressions', 'KHR_PT_inspect_mapping',
           'KHR_PT_inspect_skeleton', 'KHR_PT_inspect_reference_poses', 'KHR_PT_inspect_hints',
-          'KHR_PT_inspect_policy')
+          'KHR_PT_inspect_policy', 'KHR_PT_inspect_overlay')
 
 
 def prefs():

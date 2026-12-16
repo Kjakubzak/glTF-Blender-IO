@@ -1,0 +1,310 @@
+# Copyright 2018-2021 The glTF-Blender-IO authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+# BL-3: viewport overlay of the KHR_character semantics: role labels on mapped bones, camera-hint labels with
+# the subject line, the default_view star, look-at crosshairs, and next to Blender's own camera frustum
+# (labelled BLENDER) the projection the export is predicted to write, drawn dashed in the FILE colour.
+# collect() builds the items without drawing (tested headless); draw_view()/draw_pixel() draw them with gpu
+# and blf from SpaceView3D draw handlers that exist only while the overlay is switched on.
+
+import math
+
+import bpy
+import blf
+import gpu
+from bpy.props import BoolProperty
+from gpu_extras.batch import batch_for_shader
+from mathutils import Vector
+
+from ....com.conversion import yvof_blender_to_gltf
+from . import inspect
+from . import khr_debug_style as style
+
+MAX_ROLE_LABELS = 80  # above this, labels show only for selected armatures
+CROSS = 0.03
+_handlers = []
+
+
+def handlers():
+    return list(_handlers)
+
+
+def _redraw():
+    for window in getattr(bpy.context.window_manager, 'windows', []):
+        for area in window.screen.areas:
+            if area.type == 'VIEW_3D':
+                area.tag_redraw()
+
+
+def _overlay_update(self, context):
+    if self.overlay:
+        _enable()
+    else:
+        _disable()
+    _redraw()
+
+
+def _layer_update(self, context):
+    _redraw()
+
+
+class KHR_DebugOverlaySettings(bpy.types.PropertyGroup):
+    overlay: BoolProperty(name='KHR Overlay', default=False, update=_overlay_update,
+                          description='Draw KHR_character roles, hints and markers in the 3D Viewport')
+    roles: BoolProperty(name='Skeleton Roles', default=True, update=_layer_update,
+                        description='Role labels on mapped bones')
+    hints: BoolProperty(name='Camera Hints', default=True, update=_layer_update,
+                        description='Hint labels, subject lines, default_view star and the predicted projection')
+    lookat: BoolProperty(name='Look-at Markers', default=True, update=_layer_update,
+                         description='Crosshairs at look-at target markers')
+
+
+def predicted_projection(ob, scene):
+    """The glTF camera the exporter writes for a Blender camera (blender/exp/cameras.py)."""
+    cam, r = ob.data, scene.render
+    width, height = r.resolution_x * r.pixel_aspect_x, r.resolution_y * r.pixel_aspect_y
+    if cam.type == 'ORTHO':
+        square = max(width, height)
+        return {'type': 'orthographic', 'xmag': cam.ortho_scale * (width / square) / 2,
+                'ymag': cam.ortho_scale * (height / square) / 2, 'znear': cam.clip_start, 'zfar': cam.clip_end}
+    return {'type': 'perspective', 'yfov': yvof_blender_to_gltf(cam.angle, width, height, cam.sensor_fit),
+            'aspectRatio': width / height, 'znear': cam.clip_start, 'zfar': cam.clip_end}
+
+
+def _frustum(ob, projection, depth):
+    """World-space segments of a projection seen from a camera object: local -Z forward, +Y up (CAM:48-50)."""
+    m = ob.matrix_world
+    if projection['type'] == 'perspective':
+        hh = depth * math.tan(projection['yfov'] / 2)
+        hw = hh * projection['aspectRatio']
+        near = []
+    else:
+        hh, hw = projection['ymag'], projection['xmag']
+        near = [m @ Vector((x, y, 0.0)) for x, y in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+    far = [m @ Vector((x, y, -depth)) for x, y in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+    apex = m.translation.copy()
+    lines = [(far[i], far[(i + 1) % 4]) for i in range(4)]
+    if near:
+        lines += [(near[i], near[(i + 1) % 4]) for i in range(4)] + [(near[i], far[i]) for i in range(4)]
+    else:
+        lines += [(apex, c) for c in far]
+    return lines, far[2]
+
+
+def _cross(pos, size=CROSS):
+    return [(pos - Vector(axis) * size, pos + Vector(axis) * size) for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+
+
+def _blender_camera_text(cam):
+    if cam.type == 'ORTHO':
+        return 'BLENDER  ortho scale {:.2f} · shift {:.2f}, {:.2f}'.format(cam.ortho_scale, cam.shift_x, cam.shift_y)
+    return 'BLENDER  lens {:.0f} mm · sensor {} {:.0f} mm · shift {:.2f}, {:.2f}'.format(
+        cam.lens, cam.sensor_fit, cam.sensor_height if cam.sensor_fit == 'VERTICAL' else cam.sensor_width,
+        cam.shift_x, cam.shift_y)
+
+
+def collect(context):
+    """Overlay items: dicts with kind, cls (token class), text, pos (world) and/or lines (world segments)."""
+    scene = context.scene
+    settings = context.window_manager.khr_debug
+    predicted = inspect.predict(scene)
+    out = []
+    if settings.roles:
+        for s in predicted['skeletons']:
+            ob = scene.objects.get(s['armature'])
+            if ob is None or (len(s['roles']) > MAX_ROLE_LABELS and not ob.select_get()):
+                continue
+            for r in s['roles']:
+                pb = ob.pose.bones.get(r['bone'])
+                pos = ob.matrix_world @ (pb.head if pb else Vector())
+                if r['status'] == 'unknown role':
+                    item = {'cls': 'violation', 'text': '{} ✖ not in {}, dropped (SK:59)'.format(r['role'], s['set'])}
+                elif pb is None:
+                    item = {'cls': 'warning', 'text': '{} ⚠ bone "{}" not found'.format(r['role'], r['bone'])}
+                elif r['status'] == 'non-deform':
+                    item = {'cls': 'derived', 'text': '{} (kept by exporter)'.format(r['role'])}
+                else:
+                    item = {'cls': 'file', 'text': r['role']}
+                out.append(dict(item, kind='role', pos=pos, object=ob.name))
+    if settings.hints:
+        written = {x['nodeName']: x for x in (inspect.preview(scene) or {}).get('summary', {}).get(
+            'cameraHints', {}).get('items', [])}
+        defaults = [c for c in predicted['cameraHints'] if c['role'] == 'default_view']
+        if written:
+            nodes = {c['object']: written[c['object']]['node'] for c in defaults if c['object'] in written}
+            star = min(nodes, key=nodes.get) if nodes else None
+        else:
+            star = defaults[0]['object'] if defaults else None
+        for c in predicted['cameraHints']:
+            ob = scene.objects[c['object']]
+            pos = ob.matrix_world.translation.copy()
+            out.append({'kind': 'hint-label', 'cls': 'file', 'object': ob.name, 'pos': pos,
+                        'text': '{} · {}'.format(c['displayName'], c['role'])})
+            out.append({'kind': 'blender-camera', 'cls': 'derived', 'object': ob.name, 'pos': pos,
+                        'text': _blender_camera_text(ob.data)})
+            projection = predicted_projection(ob, scene)
+            lines, corner = _frustum(ob, projection, ob.data.display_size)
+            detail = ('yfov {:.1f}° · aspect {:.3f}'.format(math.degrees(projection['yfov']), projection['aspectRatio'])
+                      if projection['type'] == 'perspective' else
+                      'xmag {:.3f} · ymag {:.3f}'.format(projection['xmag'], projection['ymag']))
+            out.append({'kind': 'projection', 'cls': 'file', 'object': ob.name, 'pos': corner, 'lines': lines,
+                        'dashed': not written, 'projection': projection,
+                        'text': '{}  {} {}'.format(inspect._file_word(scene), projection['type'], detail)})
+            if not c['aspectOk']:
+                out.append({'kind': 'policy-badge', 'cls': 'policy', 'object': ob.name, 'pos': pos,
+                            'text': 'POLICY  S40: source aspect differs from the render aspect'})
+            if c['object'] == star:
+                out.append({'kind': 'default-star', 'cls': 'specCalc', 'object': ob.name, 'pos': pos,
+                            'text': '★ default_view: SHOULD; automatic choice only' +
+                            ('' if written else ' (order predicted)')})
+            target = scene.objects.get(c['target']) if c['target'] else None
+            if target is not None:
+                if c['targetBone'] and target.pose and target.pose.bones.get(c['targetBone']):
+                    point = target.matrix_world @ target.pose.bones[c['targetBone']].head
+                else:
+                    point = target.matrix_world.translation.copy()
+                out.append({'kind': 'subject', 'cls': 'file', 'object': ob.name, 'pos': point,
+                            'lines': [(pos, point)] + _cross(point), 'dashed': True,
+                            'text': 'subject point; does not orient the camera (CAM:68)'})
+    if settings.lookat:
+        for x in predicted['lookAtMarkers']:
+            ob = scene.objects[x['object']]
+            pos = ob.matrix_world.translation.copy()
+            out.append({'kind': 'lookat', 'cls': 'file', 'object': ob.name, 'pos': pos, 'lines': _cross(pos, 2 * CROSS),
+                        'text': 'look-at' + (' "{}"'.format(x['hint']) if x['hint'] else ''),
+                        'caption': 'global translation is the target point; no gaze implied (LA:25)'})
+    return out
+
+
+# Drawing. Line colours use linear floats from the tokens; whether the overlay shader expects linear or
+# display-space input in Blender 5.2 has not been verified. Text uses the tokens' panel text colours.
+
+def _dashes(lines, dash=0.04):
+    out = []
+    for a, b in lines:
+        n = max(1, int((b - a).length / dash))
+        out += [(a.lerp(b, i / n), a.lerp(b, min(1.0, (i + 0.5) / n))) for i in range(0, n, 1)]
+    return out
+
+
+def draw_view():
+    context = bpy.context
+    if context.region_data is None or not hasattr(context.window_manager, 'khr_debug'):
+        return
+    groups = {}
+    for x in collect(context):
+        if x.get('lines'):
+            key = (x['cls'], bool(x.get('dashed')))
+            groups.setdefault(key, []).extend(_dashes(x['lines']) if x.get('dashed') else x['lines'])
+    shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+    gpu.state.blend_set('ALPHA')
+    shader.uniform_float('viewportSize', gpu.state.viewport_get()[2:])
+    shader.uniform_float('lineWidth', 2.0)
+    for (cls, _dashed), lines in groups.items():
+        shader.uniform_float('color', style.linear(style.CLASSES[cls]['fill'], 0.95))
+        batch_for_shader(shader, 'LINES', {'pos': [p for seg in lines for p in seg]}).draw(shader)
+    gpu.state.blend_set('NONE')
+
+
+def _text(font, x, y, text, colour):
+    blf.color(font, *colour)
+    blf.position(font, x, y, 0)
+    blf.draw(font, text)
+
+
+def draw_pixel():
+    from bpy_extras.view3d_utils import location_3d_to_region_2d
+    context = bpy.context
+    region, rv3d = context.region, context.region_data
+    if rv3d is None or not hasattr(context.window_manager, 'khr_debug'):
+        return
+    font = 0
+    scale = context.preferences.system.ui_scale
+    size = style.PANEL['fontSizeSmall'] * scale
+    blf.size(font, size)
+    blf.enable(font, blf.SHADOW)
+    blf.shadow(font, 5, 0.0, 0.0, 0.0, 0.9)
+    blf.shadow_offset(font, 1, -1)
+    stacked = {}
+    for x in collect(context):
+        if 'pos' not in x:
+            continue
+        p = location_3d_to_region_2d(region, rv3d, x['pos'])
+        if p is None:
+            continue
+        key = (round(p.x / 4), round(p.y / 4))
+        row = stacked.get(key, 0)
+        stacked[key] = row + 1
+        y = p.y + 8 * scale - row * (size + 4 * scale)
+        _text(font, p.x + 8 * scale, y, x['text'], style.srgb(style.CLASSES[x['cls']]['text']))
+        if x.get('caption'):
+            stacked[key] += 1
+            _text(font, p.x + 8 * scale, y - size - 4 * scale, x['caption'], style.srgb(style.CLASSES['host']['text']))
+    lines = ['KHR overlay · ' + inspect._file_word(context.scene),
+             'HOST-DEFINED: framing, aspect, transitions (CAM:25, CAM:131)']
+    for i, line in enumerate(lines):
+        _text(font, 16 * scale, 16 * scale + (len(lines) - 1 - i) * (size + 6 * scale), line,
+              style.srgb(style.PANEL['textSecondary'] if i == 0 else style.CLASSES['host']['text']))
+    blf.disable(font, blf.SHADOW)
+
+
+def _enable():
+    if not _handlers:
+        _handlers.append(bpy.types.SpaceView3D.draw_handler_add(draw_view, (), 'WINDOW', 'POST_VIEW'))
+        _handlers.append(bpy.types.SpaceView3D.draw_handler_add(draw_pixel, (), 'WINDOW', 'POST_PIXEL'))
+
+
+def _disable():
+    while _handlers:
+        bpy.types.SpaceView3D.draw_handler_remove(_handlers.pop(), 'WINDOW')
+
+
+class KHR_PT_inspect_overlay(inspect._Section, bpy.types.Panel):
+    bl_label = 'Overlay'
+    bl_options = set()
+
+    def draw_header(self, context):
+        self.layout.prop(context.window_manager.khr_debug, 'overlay', text='')
+
+    def draw(self, context):
+        layout = self.layout
+        settings = context.window_manager.khr_debug
+        inspect._what(layout, 'Draws roles, hints and markers in the viewport; off by default')
+        col = layout.column(align=True)
+        col.active = settings.overlay
+        col.prop(settings, 'roles', icon='BONE_DATA')
+        col.prop(settings, 'hints', icon='OUTLINER_OB_CAMERA')
+        col.prop(settings, 'lookat', icon='EMPTY_AXIS')
+        row = layout.row()
+        row.active = False
+        row.label(text='Dashed blue: projection the export will write', icon='FILE_BLANK')
+
+
+def register():
+    bpy.utils.register_class(KHR_DebugOverlaySettings)
+    bpy.utils.register_class(KHR_PT_inspect_overlay)
+    bpy.types.WindowManager.khr_debug = bpy.props.PointerProperty(type=KHR_DebugOverlaySettings)
+
+
+def unregister():
+    _disable()
+    wm = bpy.context.window_manager
+    if wm is not None:  # the settings outlive the type; start from the defaults when registered again
+        for name in ('overlay', 'roles', 'hints', 'lookat'):
+            wm.khr_debug.property_unset(name)
+    del bpy.types.WindowManager.khr_debug
+    bpy.utils.unregister_class(KHR_PT_inspect_overlay)
+    bpy.utils.unregister_class(KHR_DebugOverlaySettings)
+    _redraw()

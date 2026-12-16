@@ -49,6 +49,22 @@ Widen the sidebar if the columns are cramped.
 - The Policy section lists the exporter's rules with the spec line that leaves each open, whether it affects
   this scene, and the failed checks of the last preview.
 
+## Viewport overlay
+
+In the KHR tab, tick the checkbox in the **Overlay** section header (off by default). The 3D Viewport then shows:
+
+- role labels at the head of every mapped bone (`FILE` blue; purple when the exporter keeps a non-deform bone;
+  red when the role is not in the set's vocabulary and would be dropped, `SK:59`);
+- for each camera hint: its display name and role (label > object name > role, `CAM:119`), a `BLENDER` label
+  with Blender's own lens, sensor fit and shift (Blender draws its usual frustum), and, dashed in blue, the
+  projection the export is predicted to write; a line and crosshair to the subject point, which does not
+  orient the camera; a star on the hint a host would pick automatically for `default_view` ("SHOULD;
+  automatic choice only", `CAM:103`), from the predicted node order until a preview export gives the real one;
+- a crosshair at each look-at marker with its hint.
+
+The toggles below the header switch the three layers. Labels on armatures with more than 80 mapped bones show
+only while the armature is selected.
+
 ## Files
 
 | File | What it is |
@@ -60,3 +76,4 @@ Widen the sidebar if the columns are cramped.
 | `policy.py` | The exporter's policy table |
 | `report.py` | The JSON and HTML report writer |
 | `inspect.py` | The KHR Inspect sidebar, the prediction and the preview export |
+| `overlay.py` | The viewport overlay (draw handlers exist only while it is on) |

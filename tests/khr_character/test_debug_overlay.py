@@ -1,0 +1,148 @@
+# Copyright 2018-2021 The glTF-Blender-IO authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+# BL-3: viewport overlay. Registration and the overlay items (labels, lines, predicted projection) are tested
+# headless; the gpu/blf drawing itself needs a window and is not exercised here.
+
+import math
+import unittest
+
+import bpy
+
+import khr_test_utils as u
+from test_debug_inspect import prefs, rich_scene
+from io_scene_gltf2.blender.exp.khr_character.debug import overlay
+
+
+def items(kind=None):
+    out = overlay.collect(bpy.context)
+    return [x for x in out if kind is None or x['kind'] == kind]
+
+
+class Overlay(unittest.TestCase):
+    def setUp(self):
+        u.clear_scene()
+        prefs().khr_character_debug_ui = True
+
+    def tearDown(self):
+        prefs().khr_character_debug_ui = False
+
+    def test_handler_registers_and_unregisters_cleanly(self):
+        wm = bpy.context.window_manager
+        self.assertFalse(wm.khr_debug.overlay)
+        self.assertEqual(overlay.handlers(), [])
+        wm.khr_debug.overlay = True
+        self.assertEqual(len(overlay.handlers()), 2)
+        wm.khr_debug.overlay = True
+        self.assertEqual(len(overlay.handlers()), 2)
+        wm.khr_debug.overlay = False
+        self.assertEqual(overlay.handlers(), [])
+        wm.khr_debug.overlay = True
+        prefs().khr_character_debug_ui = False
+        self.assertEqual(overlay.handlers(), [])
+        self.assertFalse(hasattr(bpy.types.WindowManager, 'khr_debug'))
+        prefs().khr_character_debug_ui = True
+        self.assertFalse(bpy.context.window_manager.khr_debug.overlay)
+        self.assertEqual(overlay.handlers(), [])
+
+    def test_draw_callbacks_return_without_a_region(self):
+        overlay.draw_view()
+        overlay.draw_pixel()
+
+    def test_role_labels_on_bones(self):
+        rig = rich_scene()
+        roles = items('role')
+        self.assertEqual(len(roles), 52)
+        hips = next(x for x in roles if x['text'] == 'hips')
+        self.assertEqual(hips['cls'], 'file')
+        bone = rig.pose.bones[rig.khr_skeleton_mapping.sets[0].entries[0].bone]
+        self.assertLess((hips['pos'] - rig.matrix_world @ bone.head).length, 1e-6)
+        rig.khr_skeleton_mapping.sets[0].entries[0].role = 'notARole'
+        bad = next(x for x in items('role') if x['text'].startswith('notARole'))
+        self.assertEqual(bad['cls'], 'violation')
+        self.assertIn('SK:59', bad['text'])
+        bpy.context.window_manager.khr_debug.roles = False
+        self.assertEqual(items('role'), [])
+
+    def test_camera_hint_labels_subject_line_and_star(self):
+        rich_scene()
+        portrait = bpy.data.objects['portrait']
+        bpy.data.objects['full_body'].khr_hints.camera.role = 'default_view'
+        labels = {x['object']: x for x in items('hint-label')}
+        self.assertEqual(labels['portrait']['text'], 'Close-up · portrait')
+        self.assertEqual(labels['portrait']['cls'], 'file')
+        star = items('default-star')
+        self.assertEqual(len(star), 1)
+        self.assertEqual(star[0]['object'], 'full_body')
+        self.assertIn('SHOULD; automatic choice only', star[0]['text'])
+        subject = items('subject')
+        self.assertEqual(len(subject), 1)
+        a, b = subject[0]['lines'][0]
+        self.assertLess((a - portrait.matrix_world.translation).length, 1e-6)
+        self.assertLess((b - bpy.data.objects['EyeTarget'].matrix_world.translation).length, 1e-6)
+        self.assertIn('does not orient the camera', subject[0]['text'])
+        blender = {x['object']: x for x in items('blender-camera')}
+        self.assertTrue(blender['full_body']['text'].startswith('BLENDER'))
+        self.assertIn('lens', blender['full_body']['text'])
+        self.assertIn('ortho scale', blender['portrait']['text'])
+        self.assertEqual(blender['full_body']['cls'], 'derived')
+        bpy.context.window_manager.khr_debug.hints = False
+        self.assertEqual(items('hint-label') + items('subject') + items('default-star'), [])
+
+    def test_lookat_crosshair(self):
+        rich_scene()
+        look = items('lookat')
+        self.assertEqual(len(look), 1)
+        self.assertLess((look[0]['pos'] - bpy.data.objects['EyeTarget'].matrix_world.translation).length, 1e-6)
+        self.assertIn('no gaze implied', look[0]['caption'])
+        self.assertEqual(len(look[0]['lines']), 3)
+
+    def test_predicted_projection_matches_the_exported_camera(self):
+        rich_scene()
+        bpy.context.scene.render.resolution_x = 1600
+        bpy.context.scene.render.resolution_y = 900
+        for ob in bpy.data.objects:
+            if ob.type == 'CAMERA':
+                ob.khr_hints.camera.source_aspect = 0.0
+        g = u.Glb(u.export('overlay_cameras', export_khr_character=True, export_cameras=True))
+        cams = {}
+        for n in g.json['nodes']:
+            h = n.get('extensions', {}).get('KHR_node_camera_hint')
+            if h is not None:
+                cams[n['name']] = g.json['cameras'][h['camera']]
+        frusta = {x['object']: x for x in items('projection')}
+        for name, cam in cams.items():
+            with self.subTest(camera=name):
+                p = frusta[name]['projection']
+                self.assertEqual(p['type'], cam['type'])
+                for k, v in cam[cam['type']].items():
+                    self.assertAlmostEqual(p[k], v, places=5, msg=k)
+                self.assertEqual(frusta[name]['cls'], 'file')
+                self.assertTrue(frusta[name]['dashed'])
+        persp = frusta['full_body']
+        m = bpy.data.objects['full_body'].matrix_world
+        apex = m.translation
+        corners = [m.inverted() @ b for a, b in persp['lines'] if (a - apex).length < 1e-6]
+        self.assertEqual(len(corners), 4)
+        for c in corners:
+            c.x = 0.0  # angle in the camera's YZ plane
+        corners.sort(key=lambda c: c.y)
+        self.assertAlmostEqual(corners[0].angle(corners[-1]), persp['projection']['yfov'], places=4)
+        self.assertIn('FILE (predicted)', persp['text'])
+        self.assertIn('{:.1f}°'.format(math.degrees(persp['projection']['yfov'])), persp['text'])
+
+
+if __name__ == '__main__':
+    unittest.main()
