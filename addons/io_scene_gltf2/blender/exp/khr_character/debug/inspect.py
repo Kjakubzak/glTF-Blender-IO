@@ -195,6 +195,11 @@ def _run_export(path, kwargs):
 _LAST_ERROR = []
 
 
+def _restore_mode(context, active, mode):
+    context.view_layer.objects.active = active
+    bpy.ops.object.mode_set(mode=mode)
+
+
 def last_error():
     """Message of the last failed preview export, or None."""
     return _LAST_ERROR[0] if _LAST_ERROR else None
@@ -216,6 +221,7 @@ class KHR_OT_inspect_preview(bpy.types.Operator):
         folder = tempfile.mkdtemp(prefix='khr_inspect_')
         path = os.path.join(folder, 'preview.glb')
         _LAST_ERROR[:] = []
+        failure, restore_failure, summary = None, None, None
         try:
             kwargs, dropped = _export_kwargs(context)
             if dropped:
@@ -228,16 +234,23 @@ class KHR_OT_inspect_preview(bpy.types.Operator):
             with open(report.report_paths(path)[0], encoding='utf-8') as f:
                 summary = json.load(f)
         except Exception as e:  # any failure is reported; the user's state is restored below
-            _LAST_ERROR[:] = ['{}: {}'.format(type(e).__name__, e)]
-            self.report({'ERROR'}, 'Preview export failed: ' + _LAST_ERROR[0])
-            return {'CANCELLED'}
+            failure = '{}: {}'.format(type(e).__name__, e)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-            if scene.frame_current != frame or scene.frame_subframe != subframe:
-                scene.frame_set(frame, subframe=subframe)
-            if active is not None and active.name in context.view_layer.objects and active.mode != mode:
-                context.view_layer.objects.active = active
-                bpy.ops.object.mode_set(mode=mode)
+            try:
+                if scene.frame_current != frame or scene.frame_subframe != subframe:
+                    scene.frame_set(frame, subframe=subframe)
+                if active is not None and active.name in context.view_layer.objects and active.mode != mode:
+                    _restore_mode(context, active, mode)
+            except Exception as e:  # never hide the export's own error
+                restore_failure = 'could not restore the frame or {} mode: {}: {}'.format(mode, type(e).__name__, e)
+        if failure:
+            _LAST_ERROR[:] = ['; '.join(x for x in (failure, restore_failure) if x)]
+            self.report({'ERROR'}, 'Preview export failed: ' + _LAST_ERROR[0])
+            return {'CANCELLED'}
+        if restore_failure:
+            _LAST_ERROR[:] = [restore_failure]
+            self.report({'WARNING'}, 'Preview export written, but it ' + restore_failure)
         _PREVIEWS[scene.name] = {'time': summary['file']['writtenAt'], 'path': path, 'summary': summary}
         invalidate()
         failed = sum(1 for x in summary['events'] if x.get('severity') == 'error')
@@ -279,7 +292,7 @@ def _measure(context):
     elif region is None or region.width <= 1:
         _LAYOUT.update(chars=200, wide=True)
     else:
-        scale = context.preferences.system.ui_scale
+        scale = context.preferences.system.ui_scale or 1.0
         _LAYOUT.update(chars=max(20, int((region.width - 30 * scale) / (6.5 * scale))),
                        wide=region.width >= WIDE_PX * scale)
 
@@ -307,7 +320,8 @@ def _header(layout, scene):
     else:
         row = layout.row()
         a, b, c = row, row, row
-        file_word = 'FILE'
+        p = preview(scene)
+        file_word = 'FILE ({})'.format(p['time']) if p else 'FILE (pred.)'
     a.label(text='BLENDER', icon='BLENDER')
     b.label(text=file_word, icon='FILE_BLANK')
     c.label(text='POLICY', icon='PREFERENCES')
@@ -342,8 +356,10 @@ def _empty(layout, text, hint):
     return box
 
 
-def _problem(layout, text, spec=False):
-    _wrap(layout, text, icon='CANCEL' if spec else 'ERROR', alert=spec)
+def _problem(layout, text, spec=False, policy=False):
+    """A failed rule: red CANCEL for a broken spec MUST, PREFERENCES for this exporter's rule, else ERROR
+    (Blender refusing or warning)."""
+    _wrap(layout, text, icon='CANCEL' if spec else ('PREFERENCES' if policy else 'ERROR'), alert=spec)
 
 
 def _written(scene, section):
@@ -630,7 +646,7 @@ class KHR_PT_inspect_reference_poses(_Section, bpy.types.Panel):
                  'BLENDER')
             if labels.count(p['poseType']) > 1:
                 _problem(layout, 'poseType {} used twice: this exporter refuses (POLICY; RP:93 allows it)'.format(
-                    p['poseType']))
+                    p['poseType']), policy=True)
 
 
 class KHR_PT_inspect_hints(_Section, bpy.types.Panel):
@@ -713,7 +729,8 @@ class KHR_PT_inspect_policy(_Section, bpy.types.Panel):
                 if not checks:
                     body.label(text='Every check passed')
                 for x in checks:
-                    _problem(body, '{}: {}'.format(x['key'], x['text']), spec=bool(x.get('violation')))
+                    _problem(body, '{}: {}'.format(x['key'], x['text']), spec=bool(x.get('violation')),
+                             policy=x['layer'] == 'policy')
         for x in policy.entries(scene):
             col = layout.column(align=True)
             _wrap(col, x['text'], icon='PREFERENCES')

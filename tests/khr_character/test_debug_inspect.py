@@ -48,6 +48,7 @@ def op_exists(idname):
         return False
 
 
+ICON_LOG = []  # (text, icon) of every labelled call drawn by draw_all
 UI = bpy.types.UILayout.bl_rna
 ICONS = set(UI.functions['label'].parameters['icon'].enum_items.keys())
 
@@ -67,6 +68,7 @@ class Layout:
         def call(*args, **kwargs):
             if kwargs.get('text'):
                 self.texts.append(kwargs['text'])
+                ICON_LOG.append((kwargs['text'], kwargs.get('icon', 'NONE')))
             if kwargs.get('icon') and kwargs['icon'] not in ICONS:
                 self.errors.append('unknown icon ' + kwargs['icon'])
             if name in ('prop', 'prop_search') and args[1] not in args[0].bl_rna.properties:
@@ -354,8 +356,59 @@ class Inspect(unittest.TestCase):
         self.assertTrue(policy)
         self.assertTrue(all(len(t) <= 42 for t in policy), policy)
         self.assertNotIn('FILE (predicted)', texts[texts.index('Marks the file as a character: a listing,'):])
+        self.assertIn('FILE (pred.)', texts[texts.index('Marks the file as a character: a listing,'):])
         wide = draw_all(self, bpy.context)
         self.assertIn('Marks the file as a character: a listing, never an object (CH:37)', wide)
+
+    def test_policy_checks_use_the_policy_icon(self):
+        from test_hints import hint_scene
+        hint_scene(resolution=(1600, 900), source_aspect=1.0)
+        prefs().khr_character_debug_ui = True
+        bpy.context.window_manager.operator_properties_last('export_scene.gltf').export_cameras = True
+        self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        ICON_LOG.clear()
+        draw_all(self, bpy.context)
+        aspect = [icon for text, icon in ICON_LOG if text.startswith('hint-aspect: hint camera')]
+        self.assertTrue(aspect)
+        self.assertEqual(set(aspect), {'PREFERENCES'})
+
+    def test_width_measure_follows_the_region_and_ui_scale(self):
+        def ctx(width, scale):
+            return types.SimpleNamespace(region=types.SimpleNamespace(width=width), preferences=types.SimpleNamespace(
+                system=types.SimpleNamespace(ui_scale=scale)))
+        inspect._measure(ctx(300, 1.0))
+        narrow = dict(inspect._LAYOUT)
+        self.assertFalse(narrow['wide'])
+        inspect._measure(ctx(600, 2.0))
+        self.assertEqual(inspect._LAYOUT, narrow)
+        inspect._measure(ctx(900, 1.0))
+        self.assertTrue(inspect._LAYOUT['wide'])
+        inspect._measure(ctx(300, 0.0))
+        self.assertFalse(inspect._LAYOUT['wide'])
+        inspect._measure(types.SimpleNamespace(region=None))
+        self.assertTrue(inspect._LAYOUT['wide'])
+
+    def test_preview_reports_a_failed_restore_with_the_original_error(self):
+        rig = rich_scene()
+        prefs().khr_character_debug_ui = True
+        bpy.context.view_layer.objects.active = rig
+        bpy.ops.object.mode_set(mode='POSE')
+        run, restore = inspect._run_export, inspect._restore_mode
+
+        def dying(path, kwargs):
+            bpy.ops.object.mode_set(mode='OBJECT')
+            raise RuntimeError('injected export failure')
+
+        def stuck(context, active, mode):
+            raise RuntimeError('mode change refused')
+        inspect._run_export, inspect._restore_mode = dying, stuck
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'injected export failure'):
+                bpy.ops.khr_character.inspect_preview()
+        finally:
+            inspect._run_export, inspect._restore_mode = run, restore
+        self.assertIn('injected export failure', inspect.last_error())
+        self.assertIn('mode change refused', inspect.last_error())
 
     def test_panels_draw_empty_scene_with_next_steps(self):
         prefs().khr_character_debug_ui = True
