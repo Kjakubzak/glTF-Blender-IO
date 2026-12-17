@@ -88,6 +88,30 @@ class Overlay(unittest.TestCase):
             for b in rects[i + 1:]:
                 self.assertFalse(overlaps(a, b), (a, b))
 
+    def test_warning_role_survives_crowded_neighbours(self):
+        plain = [{'x': 200 + i, 'y': 200, 'text': 'leftRingProximal', 'kind': 'role', 'cls': 'file'}
+                 for i in range(8)]
+        warn = {'x': 204, 'y': 200, 'text': 'notARole ⚠ dropped (SK:59)', 'kind': 'role', 'cls': 'warning'}
+        placed = [e for _r, e in overlay.layout_labels(plain + [warn], size=11, scale=1.0)]
+        self.assertIn(warn, placed)
+
+    def test_every_role_keeps_a_dot(self):
+        roles = [{'x': 50 + i, 'y': 50, 'text': 'r{}'.format(i), 'kind': 'role', 'cls': 'file'} for i in range(10)]
+        labels = overlay.layout_labels(roles + [{'x': 5, 'y': 5, 'text': 'look-at', 'kind': 'lookat',
+                                                 'cls': 'file'}], size=11, scale=1.0)
+        self.assertLess(len([e for _r, e in labels if e['kind'] == 'role']), 10)
+        dots = overlay.role_dots(roles + [{'x': 5, 'y': 5, 'text': 'look-at', 'kind': 'lookat', 'cls': 'file'}])
+        self.assertEqual(sorted((x, y) for x, y, _cls in dots), sorted((e['x'], e['y']) for e in roles))
+
+    def test_declutter_is_roughly_linear(self):
+        n = 1000
+        spread = [{'x': (i % 40) * 120, 'y': (i // 40) * 30, 'text': 'role{:04d}'.format(i), 'kind': 'role',
+                   'cls': 'file'} for i in range(n)]
+        stats = {}
+        placed = overlay.layout_labels(spread, size=11, scale=1.0, stats=stats)
+        self.assertEqual(len(placed), n)
+        self.assertLess(stats['comparisons'], 20 * n)
+
     def test_draw_callbacks_return_without_a_region(self):
         overlay.draw_view()
         overlay.draw_pixel()

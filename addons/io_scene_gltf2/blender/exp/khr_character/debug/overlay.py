@@ -275,25 +275,65 @@ def _text(font, x, y, text, colour):
 STACK_LINES = 6  # hint and marker labels at one point stack downwards up to this many lines
 
 
-def layout_labels(entries, size, scale, measure=None):
-    """Greedy declutter in region pixels (y up): [(rect (x, y, w, h), entry)] without overlaps. Labels other
-    than bone roles are placed first and move down to the next free line; a role label that would overlap is
-    left out (its bone keeps its dot)."""
+def _priority(e):
+    if e['kind'] != 'role':
+        return 0
+    return 1 if e.get('cls') in ('warning', 'violation') else 2
+
+
+def layout_labels(entries, size, scale, measure=None, stats=None):
+    """Greedy declutter in region pixels (y up): [(rect (x, y, w, h), entry)] without overlaps. Hint, marker
+    and caption labels are placed first and move down to the next free line, then role labels with a warning,
+    then the other role labels; a role label that would overlap is left out (role_dots() still marks its bone).
+    Placed rectangles are kept in a grid of cells, so each test only looks at nearby labels."""
     measure = measure or (lambda text: len(text) * 0.58 * size)
     line = size + 4 * scale
-    placed = []
+    cell = 8 * line
+    grid, placed = {}, []
+    count = [0]
+
+    def cells(r):
+        for cx in range(int(r[0] // cell), int((r[0] + r[2]) // cell) + 1):
+            for cy in range(int(r[1] // cell), int((r[1] + r[3]) // cell) + 1):
+                yield cx, cy
 
     def free(r):
-        return not any(r[0] < q[0] + q[2] and q[0] < r[0] + r[2] and r[1] < q[1] + q[3] and q[1] < r[1] + r[3]
-                       for q, _e in placed)
-    for e in sorted(entries, key=lambda e: e['kind'] == 'role'):
-        tries = 1 if e['kind'] == 'role' else STACK_LINES
-        for row in range(tries):
+        for key in cells(r):
+            for q in grid.get(key, ()):
+                count[0] += 1
+                if r[0] < q[0] + q[2] and q[0] < r[0] + r[2] and r[1] < q[1] + q[3] and q[1] < r[1] + r[3]:
+                    return False
+        return True
+    for e in sorted(entries, key=_priority):
+        for row in range(1 if e['kind'] == 'role' else STACK_LINES):
             r = (e['x'] + 8 * scale, e['y'] + 8 * scale - row * line, measure(e['text']), line)
             if free(r):
                 placed.append((r, e))
+                for key in cells(r):
+                    grid.setdefault(key, []).append(r)
                 break
+    if stats is not None:
+        stats['comparisons'] = count[0]
     return placed
+
+
+def role_dots(entries):
+    """(x, y, cls) of every role, labelled or not."""
+    return [(e['x'], e['y'], e.get('cls', 'file')) for e in entries if e['kind'] == 'role']
+
+
+def _dots(dots, scale):
+    half = 2.5 * scale
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    by_cls = {}
+    for x, y, cls in dots:
+        by_cls.setdefault(cls, []).extend([(x - half, y - half), (x + half, y - half), (x + half, y + half),
+                                           (x - half, y - half), (x + half, y + half), (x - half, y + half)])
+    gpu.state.blend_set('ALPHA')
+    for cls, coords in by_cls.items():
+        shader.uniform_float('color', line_colour(cls))
+        batch_for_shader(shader, 'TRIS', {'pos': coords}).draw(shader)
+    gpu.state.blend_set('NONE')
 
 
 def draw_pixel(context=None):
@@ -319,6 +359,7 @@ def draw_pixel(context=None):
         if x.get('caption'):
             entries.append({'x': p.x, 'y': p.y, 'text': x['caption'], 'kind': 'caption', 'cls': 'host'})
     placed = layout_labels(entries, size, scale, lambda text: blf.dimensions(font, text)[0])
+    _dots(role_dots(entries), scale)
     _backings([r for r, _e in placed], scale)
     for (x, y, _w, _h), e in placed:
         _text(font, x, y, e['text'], text_colour(e['cls']))
