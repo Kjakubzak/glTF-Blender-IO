@@ -250,7 +250,8 @@ def _event_row(x):
         tag = _chip('warning', '⚠ ' + style.badge('warning'))
     else:
         tag = _chip('derived')
-    return [tag, _e(x['key']), _e(x['text']), _ref(x.get('specRef')) if not x.get('violation') else '']
+    return [tag, '<span class="key">{}</span>'.format(_e(x['key'])), _e(x['text']),
+            _ref(x.get('specRef')) if not x.get('violation') else '']
 
 
 def _transforms_tab(r):
@@ -308,6 +309,8 @@ letter-spacing:.06em}}
 letter-spacing:.02em;white-space:nowrap;vertical-align:baseline}}
 .chip.file{{background:var(--file);color:#fff}}
 .chip.specCalc{{border:1px dashed var(--file);color:var(--filet);font-style:italic}}
+.chip.predicted{{border:1px dashed var(--file);color:var(--filet)}}
+.key{{white-space:nowrap;font-family:ui-monospace,Menlo,monospace;font-size:var(--fss)}}
 .chip.derived{{background:var(--derived);color:#000}}
 .chip.warning{{border:1px solid var(--derived);color:var(--derived)}}
 .chip.policy{{background:var(--policy);color:#000}}
@@ -372,10 +375,13 @@ def render_html(r):
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<title>KHR_character report · {}</title><style>{}</style></head><body>'.format(_e(f['name']), css),
         '<header><h1>KHR_character export report</h1>',
-        '<div class="meta"><b>{}</b> · {} · sha256 {} · generator {} · spec {} · {}</div>'.format(
-            _e(f['name']), _chip('file', 'FILE written {}'.format(f.get('writtenAt', '')) if f.get('state') ==
-                                 'written' else 'FILE predicted · not written'),
-            _e((f.get('sha256') or '')[:12]), _e(r.get('toolVersion')), _e(r['specRevision']), _e(style.VERSION)),
+        '<div class="meta">{}</div>'.format(' · '.join(part for part in (
+            '<b>{}</b>'.format(_e(f['name'])),
+            _chip('file', 'FILE written {}'.format(f.get('writtenAt', ''))) if f.get('state') == 'written' else
+            _chip('predicted', 'FILE predicted · not written'),
+            'sha256 ' + _e(f['sha256'][:12]) if f.get('sha256') else '',
+            'generator ' + _e(r['toolVersion']) if r.get('toolVersion') else '',
+            'spec ' + _e(r['specRevision']), _e(style.VERSION)) if part)),
         '<div class="legend">{}</div></header>'.format(legend),
         '' if f.get('state') == 'written' else '<div class="banner">Strict validation failed: no file was written. '
         'The failed rules are under Policy and checks.</div>',

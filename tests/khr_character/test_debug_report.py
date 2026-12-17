@@ -212,7 +212,7 @@ class Report(unittest.TestCase):
             html = f.read()
         self.assertNotIn('✖ SPEC SK:59', html)
         self.assertNotIn('✖ SPEC CAM:68', html)
-        self.assertIn('<span class="chip warning">⚠ BLENDER</span></td><td>mapping</td>', html)
+        self.assertIn('<span class="chip warning">⚠ BLENDER</span></td><td><span class="key">mapping</span></td>', html)
 
     def test_animation_order_cites_no_spec_line(self):
         face_scene()
@@ -270,7 +270,10 @@ class Report(unittest.TestCase):
         self.assertIn('strict validation failed', report['notes'][0]['text'])
         with open(html_path, encoding='utf-8') as f:
             html = f.read()
-        self.assertIn('FILE predicted · not written', html)
+        self.assertIn('<span class="chip predicted">FILE predicted · not written</span>', html)
+        meta = html[html.index('<div class="meta">'):html.index('<div class="legend">')]
+        self.assertNotIn('sha256', meta)
+        self.assertNotIn('generator', meta)
         self.assertIn('Strict validation failed: no file was written', html)
 
     def test_failed_strict_export_with_a_spec_rule_cites_it(self):
