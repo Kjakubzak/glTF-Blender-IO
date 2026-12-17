@@ -314,23 +314,46 @@ class KHR_PT_inspect_overlay(inspect._Section, bpy.types.Panel):
         self.layout.prop(context.window_manager.khr_debug, 'overlay', text='')
 
     def draw(self, context):
-        layout = self.layout
+        inspect._what(self.layout, 'Draws roles, hints and markers in the viewport; off by default')
+        _draw_toggles(self.layout, context.window_manager.khr_debug)
+
+
+def _draw_toggles(layout, settings):
+    col = layout.column(align=True)
+    col.active = settings.overlay
+    col.prop(settings, 'roles', icon='BONE_DATA')
+    col.prop(settings, 'hints', icon='OUTLINER_OB_CAMERA')
+    col.prop(settings, 'lookat', icon='EMPTY_AXIS')
+    row = layout.row()
+    row.active = False
+    row.label(text='Dashed blue: projection the export will write', icon='FILE_BLANK')
+
+
+class KHR_PT_overlay_popover(bpy.types.Panel):
+    """The overlay toggles in the 3D Viewport header (the same settings as the sidebar's Overlay section)"""
+    bl_label = 'KHR Overlay'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'HEADER'
+
+    def draw(self, context):
         settings = context.window_manager.khr_debug
-        inspect._what(layout, 'Draws roles, hints and markers in the viewport; off by default')
-        col = layout.column(align=True)
-        col.active = settings.overlay
-        col.prop(settings, 'roles', icon='BONE_DATA')
-        col.prop(settings, 'hints', icon='OUTLINER_OB_CAMERA')
-        col.prop(settings, 'lookat', icon='EMPTY_AXIS')
-        row = layout.row()
-        row.active = False
-        row.label(text='Dashed blue: projection the export will write', icon='FILE_BLANK')
+        self.layout.prop(settings, 'overlay')
+        _draw_toggles(self.layout, settings)
+
+
+def draw_header_button(self, context):
+    settings = context.window_manager.khr_debug
+    row = self.layout.row(align=True)
+    row.prop(settings, 'overlay', text='', icon='OVERLAY')
+    row.popover(panel='KHR_PT_overlay_popover', text='KHR')
 
 
 def register():
     bpy.utils.register_class(KHR_DebugOverlaySettings)
     bpy.utils.register_class(KHR_PT_inspect_overlay)
+    bpy.utils.register_class(KHR_PT_overlay_popover)
     bpy.types.WindowManager.khr_debug = bpy.props.PointerProperty(type=KHR_DebugOverlaySettings)
+    bpy.types.VIEW3D_HT_header.append(draw_header_button)
     bpy.app.handlers.load_post.append(on_load)
 
 
@@ -342,7 +365,9 @@ def unregister():
     if wm is not None:  # the settings outlive the type; start from the defaults when registered again
         for name in ('overlay', 'roles', 'hints', 'lookat'):
             wm.khr_debug.property_unset(name)
+    bpy.types.VIEW3D_HT_header.remove(draw_header_button)
     del bpy.types.WindowManager.khr_debug
+    bpy.utils.unregister_class(KHR_PT_overlay_popover)
     bpy.utils.unregister_class(KHR_PT_inspect_overlay)
     bpy.utils.unregister_class(KHR_DebugOverlaySettings)
     _redraw()

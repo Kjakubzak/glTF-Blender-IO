@@ -23,7 +23,7 @@ import unittest
 import bpy
 
 import khr_test_utils as u
-from test_debug_inspect import prefs, rich_scene
+from test_debug_inspect import Layout, prefs, rich_scene
 from io_scene_gltf2.blender.exp.khr_character.debug import inspect, khr_debug_style as style, overlay
 
 
@@ -57,6 +57,20 @@ class Overlay(unittest.TestCase):
         prefs().khr_character_debug_ui = True
         self.assertFalse(bpy.context.window_manager.khr_debug.overlay)
         self.assertEqual(overlay.handlers(), [])
+
+    def test_header_popover_registers_and_unregisters(self):
+        header = bpy.types.VIEW3D_HT_header
+        self.assertIn(overlay.draw_header_button, header._dyn_ui_initialize())
+        popover = bpy.types.KHR_PT_overlay_popover
+        self.assertEqual((popover.bl_space_type, popover.bl_region_type), ('VIEW_3D', 'HEADER'))
+        texts, errors = [], []
+        overlay.draw_header_button(types.SimpleNamespace(layout=Layout(texts, errors)), bpy.context)
+        popover.draw(types.SimpleNamespace(layout=Layout(texts, errors)), bpy.context)
+        self.assertEqual(errors, [])
+        self.assertIn('KHR', texts)
+        prefs().khr_character_debug_ui = False
+        self.assertNotIn(overlay.draw_header_button, header._dyn_ui_initialize())
+        self.assertFalse(hasattr(bpy.types, 'KHR_PT_overlay_popover'))
 
     def test_draw_callbacks_return_without_a_region(self):
         overlay.draw_view()

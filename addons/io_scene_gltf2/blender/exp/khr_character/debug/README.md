@@ -56,7 +56,9 @@ Widen the sidebar if the columns are cramped.
 
 ## Viewport overlay
 
-In the KHR tab, tick the checkbox in the **Overlay** section header (off by default). The 3D Viewport then shows:
+Turn it on with the overlay button and its **KHR** popover at the right end of the 3D Viewport header, or with the
+checkbox in the **Overlay** section header of the KHR tab (both are the same setting, off by default). The 3D
+Viewport then shows:
 
 - role labels at the head of every mapped bone (`FILE` blue; purple when the exporter keeps a non-deform bone;
   red when the role is not in the set's vocabulary and would be dropped, `SK:59`);
@@ -67,7 +69,7 @@ In the KHR tab, tick the checkbox in the **Overlay** section header (off by defa
   automatic choice only", `CAM:103`), from the predicted node order until a preview export gives the real one;
 - a crosshair at each look-at marker with its hint.
 
-The toggles below the header switch the three layers. Labels on armatures with more than 80 mapped bones show
+The popover and the Overlay section switch the three layers. Labels on armatures with more than 80 mapped bones show
 only while the armature is selected.
 
 ## Files
