@@ -72,6 +72,22 @@ class Overlay(unittest.TestCase):
         self.assertNotIn(overlay.draw_header_button, header._dyn_ui_initialize())
         self.assertFalse(hasattr(bpy.types, 'KHR_PT_overlay_popover'))
 
+    def test_labels_never_overlap(self):
+        def overlaps(a, b):
+            return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+        hint = [{'x': 100, 'y': 100, 'text': 'portrait · portrait', 'kind': 'hint-label'},
+                {'x': 100, 'y': 100, 'text': 'BLENDER lens 50 mm', 'kind': 'blender-camera'}]
+        fingers = [{'x': 300 + i, 'y': 300 + i, 'text': 'leftIndexProximal', 'kind': 'role'} for i in range(15)]
+        placed = overlay.layout_labels(hint + fingers, size=11, scale=1.0)
+        texts = [e['text'] for _r, e in placed]
+        self.assertIn('portrait · portrait', texts)
+        self.assertIn('BLENDER lens 50 mm', texts)
+        self.assertEqual(texts.count('leftIndexProximal'), 1)
+        rects = [r for r, _e in placed]
+        for i, a in enumerate(rects):
+            for b in rects[i + 1:]:
+                self.assertFalse(overlaps(a, b), (a, b))
+
     def test_draw_callbacks_return_without_a_region(self):
         overlay.draw_view()
         overlay.draw_pixel()
@@ -111,6 +127,7 @@ class Overlay(unittest.TestCase):
         for cls in ('file', 'derived', 'policy', 'violation', 'warning', 'specCalc'):
             self.assertEqual(overlay.line_colour(cls), style.srgb(style.CLASSES[cls]['fill'], 0.95))
             self.assertEqual(overlay.text_colour(cls), style.srgb(style.CLASSES[cls]['text']))
+        self.assertEqual(overlay.label_backing(), style.srgb(style.PANEL['background'], 0.8))
 
     def test_pano_camera_has_no_projection(self):
         rich_scene()

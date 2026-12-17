@@ -242,10 +242,58 @@ def draw_view(context=None):
     gpu.state.blend_set('NONE')
 
 
+LABEL_BACKING_ALPHA = 0.8
+
+
+def label_backing():
+    """Colour of the translucent plate behind each label, so the token text colours read on light and dark
+    viewports alike."""
+    return style.srgb(style.PANEL['background'], LABEL_BACKING_ALPHA)
+
+
+def _backings(rects, scale):
+    pad = 3 * scale
+    coords = []
+    for x, y, w, h in rects:
+        x0, y0, x1, y1 = x - pad, y - pad - 1 * scale, x + w + pad, y + h - pad
+        coords += [(x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)]
+    if not coords:
+        return
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    gpu.state.blend_set('ALPHA')
+    shader.uniform_float('color', label_backing())
+    batch_for_shader(shader, 'TRIS', {'pos': coords}).draw(shader)
+    gpu.state.blend_set('NONE')
+
+
 def _text(font, x, y, text, colour):
     blf.color(font, *colour)
     blf.position(font, x, y, 0)
     blf.draw(font, text)
+
+
+STACK_LINES = 6  # hint and marker labels at one point stack downwards up to this many lines
+
+
+def layout_labels(entries, size, scale, measure=None):
+    """Greedy declutter in region pixels (y up): [(rect (x, y, w, h), entry)] without overlaps. Labels other
+    than bone roles are placed first and move down to the next free line; a role label that would overlap is
+    left out (its bone keeps its dot)."""
+    measure = measure or (lambda text: len(text) * 0.58 * size)
+    line = size + 4 * scale
+    placed = []
+
+    def free(r):
+        return not any(r[0] < q[0] + q[2] and q[0] < r[0] + r[2] and r[1] < q[1] + q[3] and q[1] < r[1] + r[3]
+                       for q, _e in placed)
+    for e in sorted(entries, key=lambda e: e['kind'] == 'role'):
+        tries = 1 if e['kind'] == 'role' else STACK_LINES
+        for row in range(tries):
+            r = (e['x'] + 8 * scale, e['y'] + 8 * scale - row * line, measure(e['text']), line)
+            if free(r):
+                placed.append((r, e))
+                break
+    return placed
 
 
 def draw_pixel(context=None):
@@ -259,24 +307,21 @@ def draw_pixel(context=None):
     size = style.PANEL['fontSizeSmall'] * scale
     blf.size(font, size)
     blf.enable(font, blf.SHADOW)
-    blf.shadow(font, 5, 0.0, 0.0, 0.0, 0.9)
+    blf.shadow(font, 3, 0.0, 0.0, 0.0, 0.9)
     blf.shadow_offset(font, 1, -1)
-    stacked = {}
     frame, _frame[:] = (list(_frame) or collect(context)), []
+    entries = []
     for x in frame:
-        if 'pos' not in x:
-            continue
-        p = location_3d_to_region_2d(region, rv3d, x['pos'])
+        p = location_3d_to_region_2d(region, rv3d, x['pos']) if 'pos' in x else None
         if p is None:
             continue
-        key = (round(p.x / 4), round(p.y / 4))
-        row = stacked.get(key, 0)
-        stacked[key] = row + 1
-        y = p.y + 8 * scale - row * (size + 4 * scale)
-        _text(font, p.x + 8 * scale, y, x['text'], text_colour(x['cls']))
+        entries.append({'x': p.x, 'y': p.y, 'text': x['text'], 'kind': x['kind'], 'cls': x['cls']})
         if x.get('caption'):
-            stacked[key] += 1
-            _text(font, p.x + 8 * scale, y - size - 4 * scale, x['caption'], text_colour('host'))
+            entries.append({'x': p.x, 'y': p.y, 'text': x['caption'], 'kind': 'caption', 'cls': 'host'})
+    placed = layout_labels(entries, size, scale, lambda text: blf.dimensions(font, text)[0])
+    _backings([r for r, _e in placed], scale)
+    for (x, y, _w, _h), e in placed:
+        _text(font, x, y, e['text'], text_colour(e['cls']))
     lines = ['KHR overlay · ' + inspect._file_word(context.scene),
              'HOST-DEFINED: framing, aspect, transitions (CAM:25, CAM:131)']
     for i, line in enumerate(lines):
