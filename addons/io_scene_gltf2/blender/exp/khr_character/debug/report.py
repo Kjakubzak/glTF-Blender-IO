@@ -99,13 +99,35 @@ def build_failed(ctx, path, stage, scene=None):
     return out
 
 
+def clear(path):
+    """Remove the sidecars of an earlier export, so a report that fails leaves none behind."""
+    for p in report_paths(path):
+        if os.path.isfile(p):
+            os.remove(p)
+
+
 def write(report, path):
+    """Write both sidecars, or neither: each is rendered first, written to a temporary name, then renamed."""
     json_path, html_path = report_paths(path)
-    with open(json_path, 'w', encoding='utf-8') as f:
-        json.dump(report, f, indent=1, ensure_ascii=False)
-        f.write('\n')
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(render_html(report))
+    contents = ((json_path, json.dumps(report, indent=1, ensure_ascii=False) + '\n'), (html_path, render_html(report)))
+    temporary, replaced = [], []
+    try:
+        for target, text in contents:
+            with open(target + '.tmp', 'w', encoding='utf-8') as f:
+                temporary.append(target + '.tmp')
+                f.write(text)
+        for target, _text in contents:
+            os.replace(target + '.tmp', target)
+            replaced.append(target)
+    except BaseException:
+        for p in replaced:
+            if os.path.isfile(p):
+                os.remove(p)
+        raise
+    finally:
+        for p in temporary:
+            if os.path.isfile(p):
+                os.remove(p)
     return json_path, html_path
 
 

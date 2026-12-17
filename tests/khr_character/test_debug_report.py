@@ -71,6 +71,24 @@ def schema_errors(value, schema, path='$'):
     return out
 
 
+def captured_stdout(fn):
+    """Run fn and return what was written to the process's stdout (operator reports print there headless)."""
+    import sys
+    import tempfile
+    sys.stdout.flush()
+    saved = os.dup(1)
+    with tempfile.TemporaryFile(mode='w+b') as f:
+        os.dup2(f.fileno(), 1)
+        try:
+            fn()
+        finally:
+            sys.stdout.flush()
+            os.dup2(saved, 1)
+            os.close(saved)
+        f.seek(0)
+        return f.read().decode('utf-8', 'replace')
+
+
 def file_sections(summary):
     return {k: v for k, v in summary.items() if k not in TOOL_KEYS}
 
@@ -245,6 +263,45 @@ class Report(unittest.TestCase):
             report.build = build
         export_with_report('report_after_broken')
         self.assertIsNone(report.last_error)
+
+    def test_report_render_failure_leaves_no_stale_or_empty_sidecar_and_warns(self):
+        from io_scene_gltf2.blender.exp.khr_character.debug import report
+        face_scene()
+        glb, _report, html_path = export_with_report('report_stale')
+        json_path = report_paths(glb)[0]
+        self.assertTrue(os.path.exists(json_path) and os.path.exists(html_path))
+        render = report.render_html
+
+        def broken(_report):
+            raise ValueError('render broke')
+        report.render_html = broken
+        try:
+            out = captured_stdout(lambda: u.export('report_stale', export_khr_character=True, export_khr_report=True))
+        finally:
+            report.render_html = render
+        self.assertFalse(os.path.exists(json_path))
+        self.assertFalse(os.path.exists(html_path))
+        self.assertEqual([f for f in os.listdir(u.TMP) if f.startswith('report_stale') and f.endswith('.tmp')], [])
+        self.assertIn('KHR_character semantic report not written: ValueError: render broke', out)
+
+    def test_report_unwritable_target_leaves_nothing_partial_and_warns(self):
+        face_scene()
+        glb = os.path.join(u.TMP, 'report_unwritable.glb')
+        json_path, html_path = report_paths(glb)
+        for p in (glb, html_path):
+            if os.path.exists(p):
+                os.remove(p)
+        os.makedirs(json_path, exist_ok=True)  # a folder where the JSON sidecar would go
+        try:
+            out = captured_stdout(lambda: u.export('report_unwritable', export_khr_character=True,
+                                                   export_khr_report=True))
+            self.assertTrue(os.path.exists(glb))
+            self.assertFalse(os.path.exists(html_path))
+            self.assertEqual([f for f in os.listdir(u.TMP) if f.startswith('report_unwritable') and
+                              f.endswith('.tmp')], [])
+            self.assertIn('KHR_character semantic report not written', out)
+        finally:
+            os.rmdir(json_path)
 
     def test_failed_strict_export_writes_a_predicted_report_and_no_file(self):
         cams = hint_scene(resolution=(1600, 900), source_aspect=1.0)

@@ -32,7 +32,7 @@ Report**. Next to `<name>.glb` the export writes:
 When **Strict Validation** stops the export, no `.glb` is written, but the report still is: `file.state` is
 `"predicted"`, only the extension listing is known, and each failed rule is an issue (`EXPORT_RULE_...`), shown
 on the page under a "no file was written" banner. If the report itself cannot be written, the export is not
-affected and the log says why.
+affected: Blender shows a warning, and no partial or stale sidecar is left (both are written, or neither).
 
 ### Report tour
 

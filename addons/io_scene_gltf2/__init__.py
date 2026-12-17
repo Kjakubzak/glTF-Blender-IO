@@ -1501,6 +1501,12 @@ class ExportGLTF2_Base(ConvertGLTF2_Base):
         # Post-export hook
         export_user_extensions('post_export_hook', export_settings)
 
+        if self.export_khr_character and self.export_khr_report:
+            # the log was flushed before post_export_hook wrote the report, so a failure is reported here
+            from .blender.exp.khr_character.debug import report as khr_report
+            if khr_report.last_error:
+                self.report({'WARNING'}, 'KHR_character semantic report not written: ' + khr_report.last_error)
+
         return res
 
     def draw(self, context):

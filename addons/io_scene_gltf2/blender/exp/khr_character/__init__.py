@@ -206,6 +206,7 @@ class KhrCharacterExportExtension:
                 from .debug import report
                 path = export_settings['gltf_filepath']
                 try:  # the file is already written; a report failure must not fail or abort the export
+                    report.clear(path)
                     report.write(report.build(self.ctx, path), path)
                     report.last_error = None
                 except Exception as e:
@@ -231,6 +232,7 @@ class KhrCharacterExportExtension:
             return
         from .debug import report
         try:
+            report.clear(settings['gltf_filepath'])
             report.write(report.build_failed(self.ctx, settings['gltf_filepath'], stage), settings['gltf_filepath'])
             report.last_error = None
         except Exception as e:
