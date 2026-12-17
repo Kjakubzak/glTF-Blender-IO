@@ -34,6 +34,24 @@ When **Strict Validation** stops the export, no `.glb` is written, but the repor
 on the page under a "no file was written" banner. If the report itself cannot be written, the export is not
 affected and the log says why.
 
+### Report tour
+
+![The Exporter transforms tab of a report for a synthetic test scene](report_tour.png)
+
+- **Header.** The file name, `FILE written HH:MM` (or a dashed `FILE predicted · not written` with a banner
+  when strict validation stopped the export), the file's sha256 and generator, the spec revision and the token
+  version, then the legend: one chip per class with the words it stands for.
+- **File.** What the written file says: the designation (a listing, never an object), the extension listing,
+  a bar splitting the animations into expression, reference-pose and other clips (other clip names folded away),
+  the expression table with `T` as a spec formula, the mapping and skeleton tables, reference poses, camera
+  hints with the `default_view` star, look-at markers and visibility hints, then host-defined notes and the
+  file's own spec issues.
+- **Exporter transforms.** One row per thing Blender did on the way to the file (`BLENDER`), for example a
+  camera moved into its hint or `threshold dropped (SU:94)`, and the Blender state that shaped the export.
+- **Policy and checks.** Failed rules and warnings (red only for a broken spec MUST in the written file, orange
+  for this exporter's rules, purple when Blender refused data), the exporter choices applied in this export,
+  and the exporter's policy table with the spec line that leaves each choice open.
+
 ## Debug UI
 
 Enable **Edit > Preferences > Add-ons > glTF 2.0 format > KHR_character Debug UI**. The 3D Viewport sidebar
@@ -83,7 +101,8 @@ only while the armature is selected.
 | `policy.py` | The exporter's policy table |
 | `report.py` | The JSON and HTML report writer |
 | `inspect.py` | The KHR Inspect sidebar, the prediction and the preview export |
-| `overlay.py` | The viewport overlay (draw handlers exist only while it is on) |
+| `overlay.py` | The viewport overlay (draw handlers exist only while it is on) and its header popover |
+| `report_tour.png` | Screenshot for the report tour above |
 
 ## Tests
 
