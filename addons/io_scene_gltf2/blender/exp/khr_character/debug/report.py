@@ -75,6 +75,30 @@ def build(ctx, path, scene=None):
     return out
 
 
+def build_failed(ctx, path, stage, scene=None):
+    """Report for an export that strict validation aborted: nothing was written, so file.state is 'predicted',
+    only the extension listing gathered so far is known, and each failed rule becomes an issue."""
+    scene = scene or bpy.context.scene
+    gltf = ctx.gltf
+    listing = {'extensionsUsed': list(getattr(gltf, 'extensions_used', None) or ctx.declared),
+               'extensionsRequired': list(getattr(gltf, 'extensions_required', None) or [])}
+    out = x1_summary.summary(listing, os.path.basename(path), None, 'blender')
+    out['file']['state'] = 'predicted'
+    out['notes'].insert(0, {'text': 'strict validation failed during {}: no file was written; only the extension '
+                                    'listing is known, so the other sections are empty'.format(stage)})
+    for x in ctx.events:
+        if x.get('severity') == 'error':
+            issue = {'code': 'EXPORT_RULE_' + x['key'].upper().replace('-', '_'), 'severity': 'error',
+                     'message': x['text']}
+            if x.get('specRef'):
+                issue['specRef'] = x['specRef']
+            out['issues'].append(issue)
+    out['derived'] = derived_entries(ctx, scene)
+    out['policy'] = policy.entries(scene)
+    out['events'] = list(ctx.events)
+    return out
+
+
 def write(report, path):
     json_path, html_path = report_paths(path)
     with open(json_path, 'w', encoding='utf-8') as f:
@@ -207,8 +231,10 @@ def _file_tab(r):
                           len(hints) + len(looks) + len(vis)))
     notes = ''.join('<li>{} {} {}</li>'.format(_chip('host'), _e(n['text']), _ref(n.get('specRef')))
                     for n in r['notes'])
-    issues = ''.join('<li>{} {} {}</li>'.format(_chip('violation', '✖ SPEC ' + i['code']), _e(i.get('message', '')),
-                                                _ref(i.get('specRef'))) for i in r['issues'])
+    issues = ''.join('<li>{} {} {}</li>'.format(
+        _chip('warning', '⚠ BLENDER refused · ' + i['code']) if i['code'].startswith('EXPORT_RULE_') else
+        _chip('violation', '✖ SPEC ' + i['code']), _e(i.get('message', '')), _ref(i.get('specRef')))
+        for i in r['issues'])
     parts.append(_section('Notes and file issues', 'Reminders of what the spec leaves to the host, and spec '
                           'MUSTs the file breaks.', '<ul class="plain">{}{}</ul>'.format(notes, issues) if notes or
                           issues else '<p class="empty">Nothing to note.</p>', len(r['notes']) + len(r['issues'])))
@@ -324,6 +350,8 @@ var(--file) 0 3px,transparent 3px 6px)}} .seg.other,.sw.other{{background:var(--
 details{{margin-top:8px}} summary{{cursor:pointer;color:var(--text2)}}
 ul.plain{{list-style:none;padding:0;margin:0}} ul.plain li{{padding:3px 0}}
 footer{{padding:0 24px 24px;color:var(--muted);font-size:var(--fss)}}
+.banner{{margin:14px 24px 0;padding:10px 14px;border:1px solid var(--derived);border-radius:var(--radius);
+color:var(--text);background:var(--surface)}}
 """
 
 
@@ -345,9 +373,12 @@ def render_html(r):
         '<title>KHR_character report · {}</title><style>{}</style></head><body>'.format(_e(f['name']), css),
         '<header><h1>KHR_character export report</h1>',
         '<div class="meta"><b>{}</b> · {} · sha256 {} · generator {} · spec {} · {}</div>'.format(
-            _e(f['name']), _chip('file', 'FILE written {}'.format(f.get('writtenAt', ''))),
+            _e(f['name']), _chip('file', 'FILE written {}'.format(f.get('writtenAt', '')) if f.get('state') ==
+                                 'written' else 'FILE predicted · not written'),
             _e((f.get('sha256') or '')[:12]), _e(r.get('toolVersion')), _e(r['specRevision']), _e(style.VERSION)),
         '<div class="legend">{}</div></header>'.format(legend),
+        '' if f.get('state') == 'written' else '<div class="banner">Strict validation failed: no file was written. '
+        'The failed rules are under Policy and checks.</div>',
         '<main class="tabs">',
         '<input type="radio" name="tab" id="t1" checked><label for="t1">File</label>',
         '<input type="radio" name="tab" id="t2"><label for="t2">Exporter transforms <span class="count">{}</span>'

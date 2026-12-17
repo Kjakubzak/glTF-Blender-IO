@@ -246,6 +246,49 @@ class Report(unittest.TestCase):
         export_with_report('report_after_broken')
         self.assertIsNone(report.last_error)
 
+    def test_failed_strict_export_writes_a_predicted_report_and_no_file(self):
+        cams = hint_scene(resolution=(1600, 900), source_aspect=1.0)
+        glb = os.path.join(u.TMP, 'report_strict_failed.glb')
+        for p in (glb,) + report_paths(glb):
+            if os.path.exists(p):
+                os.remove(p)
+        with self.assertRaises(RuntimeError):
+            u.export('report_strict_failed', export_khr_character=True, export_khr_report=True, export_cameras=True)
+        self.assertFalse(os.path.exists(glb))
+        json_path, html_path = report_paths(glb)
+        with open(json_path, encoding='utf-8') as f:
+            report = json.load(f)
+        self.assertEqual(schema_errors(report, SCHEMA), [])
+        self.assertEqual(report['file']['state'], 'predicted')
+        self.assertEqual(report['file']['name'], 'report_strict_failed.glb')
+        self.assertIsNone(report['file']['sha256'])
+        self.assertTrue(report['designation']['listed'])
+        failed = [i for i in report['issues'] if i['code'] == 'EXPORT_RULE_HINT_ASPECT']
+        self.assertEqual(len(failed), 2)
+        self.assertTrue(all(i['severity'] == 'error' and cams['full_body'].name in ' '.join(
+            x['message'] for x in failed) for i in failed))
+        self.assertIn('strict validation failed', report['notes'][0]['text'])
+        with open(html_path, encoding='utf-8') as f:
+            html = f.read()
+        self.assertIn('FILE predicted · not written', html)
+        self.assertIn('Strict validation failed: no file was written', html)
+
+    def test_failed_strict_export_with_a_spec_rule_cites_it(self):
+        bpy.ops.mesh.primitive_cube_add()
+        AddRequired.name = 'KHR_node_camera_hint'
+        features.FEATURES.insert(0, AddRequired)
+        try:
+            with self.assertRaises(RuntimeError):
+                u.export('report_strict_required', export_khr_character=True, export_khr_report=True)
+        finally:
+            features.FEATURES.remove(AddRequired)
+        self.assertFalse(os.path.exists(os.path.join(u.TMP, 'report_strict_required.glb')))
+        with open(os.path.join(u.TMP, 'report_strict_required.khr_report.json'), encoding='utf-8') as f:
+            report = json.load(f)
+        issue = next(i for i in report['issues'] if i['code'] == 'EXPORT_RULE_HINT_REQUIRED')
+        self.assertEqual(issue['specRef'], 'KHR_node_camera_hint:31')
+        self.assertIn('KHR_node_camera_hint', report['extensions']['required'])
+
     def test_hint_in_required_cites_each_hint(self):
         bpy.ops.mesh.primitive_cube_add()
         for name, ref in (('KHR_node_camera_hint', 'CAM:31'), ('KHR_node_visibility_hint', 'NVH:34'),

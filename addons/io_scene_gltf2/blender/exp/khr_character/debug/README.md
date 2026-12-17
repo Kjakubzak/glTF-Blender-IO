@@ -29,8 +29,10 @@ Report**. Next to `<name>.glb` the export writes:
 - `<name>.khr_report.html`: the same as a self-contained page (no network access) with the tabs **File**,
   **Exporter transforms** and **Policy and checks**.
 
-The report is written only when the export succeeds. To see failed rules in it, turn **Strict Validation** off.
-If the report itself cannot be written, the export still succeeds and the log says why.
+When **Strict Validation** stops the export, no `.glb` is written, but the report still is: `file.state` is
+`"predicted"`, only the extension listing is known, and each failed rule is an issue (`EXPORT_RULE_...`), shown
+on the page under a "no file was written" banner. If the report itself cannot be written, the export is not
+affected and the log says why.
 
 ## Debug UI
 

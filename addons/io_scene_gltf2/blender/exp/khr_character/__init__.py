@@ -224,6 +224,19 @@ class KhrCharacterExportExtension:
             export_settings['log'].warning('KHR_character: ' + message)
         self._raise_if_errors('validation')
 
+    def _write_failure_report(self, stage):
+        """With export_khr_report, explain an aborted export: a report of what was known, and no glTF file."""
+        settings = self.ctx.settings
+        if not settings.get('gltf_khr_report') or not settings.get('gltf_filepath'):
+            return
+        from .debug import report
+        try:
+            report.write(report.build_failed(self.ctx, settings['gltf_filepath'], stage), settings['gltf_filepath'])
+            report.last_error = None
+        except Exception as e:
+            report.last_error = '{}: {}'.format(type(e).__name__, e)
+            settings['log'].warning('KHR_character: the semantic report was not written: ' + report.last_error)
+
     def _raise_if_errors(self, stage):
         if not self.ctx.errors:
             return
@@ -231,5 +244,6 @@ class KhrCharacterExportExtension:
         errors, self.ctx.errors = self.ctx.errors, []
         text = 'KHR_character {} failed: {}'.format(stage, '; '.join(errors))
         if self.is_critical:
+            self._write_failure_report(stage)
             raise ValidationError(text)
         self.ctx.settings['log'].warning(text)
