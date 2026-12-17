@@ -25,6 +25,7 @@ def root(ctx, gltf):
 
 def validate(ctx, gltf):
     if khr.KHR_CHARACTER in (gltf.extensions_required or []):
-        ctx.error('marker', 'KHR_character is not written to extensionsRequired by this exporter')
+        ctx.error('marker', 'KHR_character is not written to extensionsRequired by this exporter', layer='policy')
     if khr.KHR_CHARACTER in (gltf.extensions or {}):
-        ctx.error('marker', 'KHR_character defines no extension object; it is only listed in extensionsUsed')
+        ctx.error('marker', 'KHR_character defines no extension object; it is only listed in extensionsUsed '
+                  '(CH:39)', spec_ref=khr.KHR_CHARACTER + ':39', violation=True)

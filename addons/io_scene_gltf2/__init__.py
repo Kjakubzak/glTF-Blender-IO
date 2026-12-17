@@ -1110,6 +1110,15 @@ class ExportGLTF2_Base(ConvertGLTF2_Base):
         default=True
     )
 
+    export_khr_report: BoolProperty(
+        name='Write Semantic Report',
+        description=(
+            'Write <name>.khr_report.json and <name>.khr_report.html next to the exported file: what the file '
+            'says, what the exporter did, and which exporter rules applied'
+        ),
+        default=False
+    )
+
     export_loglevel: IntProperty(
         name='Log Level',
         description="Log Level",
@@ -1396,6 +1405,7 @@ class ExportGLTF2_Base(ConvertGLTF2_Base):
 
         export_settings['gltf_khr_character'] = self.export_khr_character
         export_settings['gltf_khr_strict'] = self.export_khr_strict
+        export_settings['gltf_khr_report'] = self.export_khr_report
 
         # gltfpack stuff
         export_settings['gltf_use_gltfpack'] = self.export_use_gltfpack
@@ -1490,6 +1500,12 @@ class ExportGLTF2_Base(ConvertGLTF2_Base):
 
         # Post-export hook
         export_user_extensions('post_export_hook', export_settings)
+
+        if self.export_khr_character and self.export_khr_report:
+            # the log was flushed before post_export_hook wrote the report, so a failure is reported here
+            from .blender.exp.khr_character.debug import report as khr_report
+            if khr_report.last_error:
+                self.report({'WARNING'}, 'KHR_character semantic report not written: ' + khr_report.last_error)
 
         return res
 
@@ -2278,6 +2294,14 @@ def gltf_animation_ui_update(self, context):
         anim_ui_unregister()
 
 
+def gltf_khr_character_debug_ui_update(self, context):
+    from .blender.exp.khr_character import debug
+    if self.khr_character_debug_ui is True:
+        debug.register()
+    else:
+        debug.unregister()
+
+
 class GLTF_AddonPreferences(bpy.types.AddonPreferences):
     bl_idname = __package__
 
@@ -2296,6 +2320,12 @@ class GLTF_AddonPreferences(bpy.types.AddonPreferences):
         default=False,
         description="Display glTF UI to manage animations",
         update=gltf_animation_ui_update
+    )
+
+    khr_character_debug_ui: bpy.props.BoolProperty(
+        default=False,
+        description="Display the KHR_character debug tools (3D Viewport sidebar, KHR tab)",
+        update=gltf_khr_character_debug_ui_update
     )
 
     gltfpack_path_ui: bpy.props.StringProperty(
@@ -2317,6 +2347,8 @@ class GLTF_AddonPreferences(bpy.types.AddonPreferences):
         row.prop(self, "settings_node_ui", text="Shader Editor Add-ons")
         row.prop(self, "KHR_materials_variants_ui", text="Material Variants")
         row.prop(self, "animation_ui", text="Animation UI")
+        row = layout.row()
+        row.prop(self, "khr_character_debug_ui", text="KHR_character Debug UI")
         row = layout.row()
         row.prop(self, "gltfpack_path_ui", text="Path to gltfpack")
         row = layout.row()
@@ -2369,6 +2401,9 @@ def register():
         blender_ui.variant_register()
     if bpy.context.preferences.addons['io_scene_gltf2'].preferences.animation_ui is True:
         blender_ui.anim_ui_register()
+    if bpy.context.preferences.addons['io_scene_gltf2'].preferences.khr_character_debug_ui is True:
+        from .blender.exp.khr_character import debug as khr_character_debug
+        khr_character_debug.register()
 
     # add to the export / import menu
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
@@ -2382,6 +2417,9 @@ def unregister():
         blender_ui.variant_unregister()
     if bpy.context.preferences.addons['io_scene_gltf2'].preferences.animation_ui is True:
         blender_ui.anim_ui_unregister()
+    if bpy.context.preferences.addons['io_scene_gltf2'].preferences.khr_character_debug_ui is True:
+        from .blender.exp.khr_character import debug as khr_character_debug
+        khr_character_debug.unregister()
 
     from .blender.com.khr_character import props as khr_character_props
     from .blender.exp.khr_character import ui as khr_character_ui

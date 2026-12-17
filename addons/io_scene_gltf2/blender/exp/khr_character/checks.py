@@ -16,6 +16,10 @@
 
 from ...com import khr_character as khr
 
+# Short key and line (at d854c22f) of each hint's "MUST NOT list it in extensionsRequired"
+HINT_NOT_REQUIRED_REF = {khr.CAMERA_HINT: ('CAM', 31), khr.NODE_VISIBILITY_HINT: ('NVH', 34),
+                         khr.PRIMITIVE_VISIBILITY_HINT: ('PVH', 32)}
+
 
 def validate(ctx, gltf):
     used = gltf.extensions_used or []
@@ -25,4 +29,6 @@ def validate(ctx, gltf):
             ctx.error('declaration', '{} is not listed in extensionsUsed'.format(name))
     for name in khr.HINT_EXTENSIONS:
         if name in required:
-            ctx.error('hint-required', '{} must not be listed in extensionsRequired'.format(name))
+            key, line = HINT_NOT_REQUIRED_REF[name]
+            ctx.error('hint-required', '{} must not be listed in extensionsRequired ({}:{})'.format(
+                name, key, line), spec_ref='{}:{}'.format(name, line), violation=True)

@@ -29,6 +29,7 @@ def draw_export_panel(context, layout):
     if body:
         body.active = operator.export_khr_character
         body.prop(operator, 'export_khr_strict')
+        body.prop(operator, 'export_khr_report')
 
 
 def armature_bones(ob):
