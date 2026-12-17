@@ -84,6 +84,7 @@ def build_failed(ctx, path, stage, scene=None):
                'extensionsRequired': list(getattr(gltf, 'extensions_required', None) or [])}
     out = x1_summary.summary(listing, os.path.basename(path), None, 'blender')
     out['file']['state'] = 'predicted'
+    out['file']['existingFile'] = os.path.isfile(path)  # a file from an earlier export, not this one
     out['notes'].insert(0, {'text': 'strict validation failed during {}: no file was written; only the extension '
                                     'listing is known, so the other sections are empty'.format(stage)})
     for x in ctx.events:
@@ -253,18 +254,26 @@ def _file_tab(r):
                           len(hints) + len(looks) + len(vis)))
     notes = ''.join('<li>{} {} {}</li>'.format(_chip('host'), _e(n['text']), _ref(n.get('specRef')))
                     for n in r['notes'])
+    written = r['file'].get('state') == 'written'
     issues = ''.join('<li>{} {} {}</li>'.format(
         _chip('warning', '⚠ BLENDER refused · ' + i['code']) if i['code'].startswith('EXPORT_RULE_') else
-        _chip('violation', '✖ SPEC ' + i['code']), _e(i.get('message', '')), _ref(i.get('specRef')))
-        for i in r['issues'])
+        _chip('violation', '✖ SPEC ' + i['code']) if written else _would_break(i['code']),
+        _e(i.get('message', '')), _ref(i.get('specRef'))) for i in r['issues'])
     parts.append(_section('Notes and file issues', 'Reminders of what the spec leaves to the host, and spec '
                           'MUSTs the file breaks.', '<ul class="plain">{}{}</ul>'.format(notes, issues) if notes or
                           issues else '<p class="empty">Nothing to note.</p>', len(r['notes']) + len(r['issues'])))
     return ''.join(parts)
 
 
-def _event_row(x):
-    if x.get('violation'):
+def _would_break(ref):
+    """A spec MUST that data would have broken had it been written (red is only for written files)."""
+    return _chip('wouldbreak', '⚠ would break ' + ref)
+
+
+def _event_row(x, written=True):
+    if x.get('violation') and not written:
+        tag = _would_break(style.short_ref(x['specRef']))
+    elif x.get('violation'):
         tag = _chip('violation', '✖ SPEC ' + style.short_ref(x['specRef']))
     elif x['layer'] == 'policy':
         tag = _chip('policy')
@@ -294,11 +303,12 @@ def _is_check(x):
 
 def _policy_tab(r):
     checks = [x for x in r['events'] if _is_check(x)]
-    body = _table(['Class', 'Rule', 'Message', 'Spec'], [_event_row(x) for x in checks],
+    written = r['file'].get('state') == 'written'
+    body = _table(['Class', 'Rule', 'Message', 'Spec'], [_event_row(x, written) for x in checks],
                   'Every check passed.')
     applied = [x for x in r['events'] if x['layer'] == 'policy' and not _is_check(x)]
-    body_applied = _table(['Class', 'Rule', 'What this exporter chose', 'Spec'], [_event_row(x) for x in applied],
-                          'No exporter choice was recorded for this export.')
+    body_applied = _table(['Class', 'Rule', 'What this exporter chose', 'Spec'],
+                          [_event_row(x, written) for x in applied], 'No exporter choice was recorded for this export.')
     rows = [[_chip('policy'), _e(p['text']), _e(p['code']),
              '{} {}'.format(_ref(p.get('specRef')), _e(p['specText'])),
              {True: '<span class="yes">yes</span>', False: _absent('no'), None: _absent('authoring')}[p['value']]]
@@ -332,6 +342,7 @@ letter-spacing:.02em;white-space:nowrap;vertical-align:baseline}}
 .chip.file{{background:var(--file);color:#fff}}
 .chip.specCalc{{border:1px dashed var(--file);color:var(--filet);font-style:italic}}
 .chip.predicted{{border:1px dashed var(--file);color:var(--filet)}}
+.chip.wouldbreak{{border:1px dashed var(--derived);color:var(--derived)}}
 .key{{white-space:nowrap;font-family:ui-monospace,Menlo,monospace;font-size:var(--fss)}}
 .chip.derived{{background:var(--derived);color:#000}}
 .chip.warning{{border:1px solid var(--derived);color:var(--derived)}}
@@ -380,6 +391,17 @@ color:var(--text);background:var(--surface)}}
 """
 
 
+def _banner(r):
+    f = r['file']
+    parts = ['Strict validation failed: no file was written. The failed rules are under Policy and checks.']
+    if f.get('existingFile'):
+        parts.append('The {} in this folder is from an earlier export, not this one.'.format(_e(f['name'])))
+    if any(d['key'] == 'export-format' and d['value'] == 'GLTF_SEPARATE' for d in r['derived']):
+        parts.append('With glTF Separate, textures may already have been written to the folder before '
+                     'validation stopped the export.')
+    return ' '.join(parts)
+
+
 def render_html(r):
     c = style.CLASSES
     css = CSS.format(file=c['file']['fill'], filet=c['file']['text'], derived=c['derived']['fill'],
@@ -405,8 +427,7 @@ def render_html(r):
             'generator ' + _e(r['toolVersion']) if r.get('toolVersion') else '',
             'spec ' + _e(r['specRevision']), _e(style.VERSION)) if part)),
         '<div class="legend">{}</div></header>'.format(legend),
-        '' if f.get('state') == 'written' else '<div class="banner">Strict validation failed: no file was written. '
-        'The failed rules are under Policy and checks.</div>',
+        '' if f.get('state') == 'written' else '<div class="banner">{}</div>'.format(_banner(r)),
         '<main class="tabs">',
         '<input type="radio" name="tab" id="t1" checked><label for="t1">File</label>',
         '<input type="radio" name="tab" id="t2"><label for="t2">Exporter transforms <span class="count">{}</span>'

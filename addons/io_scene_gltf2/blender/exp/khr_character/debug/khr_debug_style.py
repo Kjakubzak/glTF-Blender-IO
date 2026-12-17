@@ -14,7 +14,7 @@
 
 
 # The shared KHR_character debug vocabulary (debug-tokens.json, vendored verbatim beside this file) for the
-# Blender debug views: badge words, colours as sRGB hex for HTML and as linear floats for gpu drawing.
+# Blender debug views: badge words and colours (sRGB, for HTML, blf text and gpu drawing alike).
 
 import json
 import os
@@ -67,15 +67,6 @@ def legend(cls, tool=TOOL):
 
 
 def srgb(hex_colour, alpha=1.0):
+    """sRGB 0-1 RGBA from a hex colour: what HTML, blf and Blender's builtin uniform-colour shaders take."""
     h = hex_colour.lstrip('#')
     return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)) + (alpha,)
-
-
-def _to_linear(c):
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-
-def linear(hex_colour, alpha=1.0):
-    """Linear 0-1 RGBA from an sRGB hex colour (IEC 61966-2-1)."""
-    r, g, b, _a = srgb(hex_colour)
-    return (_to_linear(r), _to_linear(g), _to_linear(b), alpha)

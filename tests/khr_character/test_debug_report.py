@@ -333,6 +333,47 @@ class Report(unittest.TestCase):
         self.assertNotIn('generator', meta)
         self.assertIn('Strict validation failed: no file was written', html)
 
+    def test_failed_strict_report_shows_would_break_not_red_and_names_a_stale_file(self):
+        bpy.ops.mesh.primitive_cube_add()
+        glb = os.path.join(u.TMP, 'report_strict_stale.glb')
+        with open(glb, 'wb') as f:
+            f.write(b'earlier export')
+        AddRequired.name = 'KHR_node_camera_hint'
+        features.FEATURES.insert(0, AddRequired)
+        try:
+            with self.assertRaises(RuntimeError):  # not u.export(), which removes an existing file first
+                bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', export_khr_character=True,
+                                          export_khr_report=True)
+            with self.assertRaises(RuntimeError):
+                bpy.ops.export_scene.gltf(filepath=os.path.join(u.TMP, 'report_strict_sep.gltf'),
+                                          export_format='GLTF_SEPARATE', export_khr_character=True,
+                                          export_khr_report=True)
+        finally:
+            features.FEATURES.remove(AddRequired)
+        with open(glb, 'rb') as f:
+            self.assertEqual(f.read(), b'earlier export')
+        with open(report_paths(glb)[0], encoding='utf-8') as f:
+            self.assertTrue(json.load(f)['file']['existingFile'])
+        with open(report_paths(glb)[1], encoding='utf-8') as f:
+            html = f.read()
+        self.assertNotIn('✖ SPEC CAM:31', html)
+        self.assertNotIn('✖ SPEC PROHIBITED_EXTENSION_REQUIRED', html)
+        self.assertIn('would break CAM:31', html)
+        self.assertIn('report_strict_stale.glb in this folder is from an earlier export', html)
+        start = html.index('class="banner"')
+        self.assertNotIn('textures', html[start:html.index('</div>', start)])
+        with open(os.path.join(u.TMP, 'report_strict_sep.khr_report.html'), encoding='utf-8') as f:
+            sep = f.read()
+        banner = sep[sep.index('class="banner"'):sep.index('</div>', sep.index('class="banner"'))]
+        self.assertIn('textures', banner)
+        self.assertNotIn('earlier export', banner)
+
+    def test_auto_map_policy_cites_no_spec_line(self):
+        from io_scene_gltf2.blender.exp.khr_character.debug import policy
+        rule = next(p for p in policy.entries(bpy.context.scene) if p['key'] == 'auto-map-all-or-nothing')
+        self.assertNotIn('specRef', rule)
+        self.assertEqual(rule['specText'], 'not addressed by the spec')
+
     def test_failed_strict_export_with_a_spec_rule_cites_it(self):
         bpy.ops.mesh.primitive_cube_add()
         AddRequired.name = 'KHR_node_camera_hint'
@@ -384,15 +425,13 @@ class Report(unittest.TestCase):
         for bad in ('http://', 'https://', '<link', ' src=', u.TMP):
             self.assertNotIn(bad, html)
 
-    def test_style_tokens_and_linear_colours(self):
+    def test_style_tokens_and_srgb_colours(self):
         self.assertEqual(style.VERSION, 'khr-debug-tokens/1')
         self.assertEqual(style.TOKENS['specRevision'], 'd854c22f')
         self.assertEqual(SCHEMA['$id'], 'khr-character-semantics/1')
-        self.assertEqual(style.linear('#FFFFFF'), (1.0, 1.0, 1.0, 1.0))
-        self.assertEqual(style.linear('#000000', 0.5), (0.0, 0.0, 0.0, 0.5))
-        _r, g, b, _a = style.linear('#0072B2')
-        self.assertAlmostEqual(g, 0.1683, places=3)
-        self.assertAlmostEqual(b, 0.4452, places=3)
+        self.assertEqual(style.srgb('#FFFFFF'), (1.0, 1.0, 1.0, 1.0))
+        self.assertEqual(style.srgb('#000000', 0.5), (0.0, 0.0, 0.0, 0.5))
+        self.assertFalse(hasattr(style, 'linear'))  # viewport drawing takes sRGB too
         self.assertEqual(style.badge('derived'), 'BLENDER')
         self.assertEqual(style.short_ref('KHR_character_expression_suppression:94'), 'SU:94')
         self.assertEqual(style.short_ref('KHR_node_camera_hint:31'), 'CAM:31')

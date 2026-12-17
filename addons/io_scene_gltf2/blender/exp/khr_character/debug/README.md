@@ -31,7 +31,9 @@ Report**. Next to `<name>.glb` the export writes:
 
 When **Strict Validation** stops the export, no `.glb` is written, but the report still is: `file.state` is
 `"predicted"`, only the extension listing is known, and each failed rule is an issue (`EXPORT_RULE_...`), shown
-on the page under a "no file was written" banner. If the report itself cannot be written, the export is not
+on the page under a "no file was written" banner. Spec MUSTs the data would have broken are shown as
+"would break", not red, since no file carries them; the banner also says when a file of the same name from an
+earlier export is in the folder, and when glTF Separate textures may already have been written. If the report itself cannot be written, the export is not
 affected: Blender shows a warning, and no partial or stale sidecar is left (both are written, or neither).
 
 ### Report tour
@@ -59,7 +61,8 @@ Enable **Edit > Preferences > Add-ons > glTF 2.0 format > KHR_character Debug UI
 
 The panel has the sections Designation, Expressions, Mapping, Skeleton, Reference Poses, Hints and Policy. Each
 shows three columns: **BLENDER** (your authoring data), **FILE** and **POLICY** (this exporter's choices).
-Widen the sidebar if the columns are cramped.
+In a narrow sidebar the columns turn into stacked rows (FILE and POLICY indented under BLENDER) and long text
+wraps; widen the sidebar to get the three columns side by side.
 
 - Before any export the FILE column reads **FILE (predicted)**: names and counts worked out from the authoring
   data, without exporting.
@@ -79,7 +82,8 @@ checkbox in the **Overlay** section header of the KHR tab (both are the same set
 Viewport then shows:
 
 - role labels at the head of every mapped bone (`FILE` blue; purple when the exporter keeps a non-deform bone;
-  red when the role is not in the set's vocabulary and would be dropped, `SK:59`);
+  a purple `⚠` when the role is not in the set's vocabulary, so the exporter drops it, `SK:59`); every
+  mapped bone keeps a dot even when its label is left out to avoid overlaps;
 - for each camera hint: its display name and role (label > object name > role, `CAM:119`), a `BLENDER` label
   with Blender's own lens, sensor fit and shift (Blender draws its usual frustum), and, dashed in blue, the
   projection the export is predicted to write; a line and crosshair to the subject point, which does not
@@ -95,7 +99,7 @@ only while the armature is selected.
 | File | What it is |
 |---|---|
 | `debug-tokens.json` | The shared visual vocabulary (`khr-debug-tokens/1`), vendored unchanged |
-| `khr_debug_style.py` | Token access: badge words, sRGB colours for HTML, linear colours for viewport drawing |
+| `khr_debug_style.py` | Token access: badge words and sRGB colours (HTML, viewport text and lines alike) |
 | `khr-character-semantics-1.schema.json` | The X-1 summary schema (`khr-character-semantics/1`), vendored unchanged |
 | `summary.py` | The X-1 summariser for the file and spec-calc layers |
 | `policy.py` | The exporter's policy table |

@@ -79,8 +79,8 @@ POLICIES = (
      'not addressed by the spec', lambda scene: None),
     ('primitive-hint-by-material', 'A material hint applies to every primitive that uses the material',
      'hints.py', khr.PRIMITIVE_VISIBILITY_HINT + ':32', 'the hint is per primitive', lambda scene: _primitive_hints()),
-    ('auto-map-all-or-nothing', 'Auto-Map assigns all vrm1_humanoid roles or none', 'ui.py',
-     khr.SKELETON_MAPPING + ':45', 'mapping-set selection is host-defined', lambda scene: _humanoid_sets()),
+    ('auto-map-all-or-nothing', 'Auto-Map assigns all vrm1_humanoid roles or none', 'ui.py', None,
+     'not addressed by the spec', lambda scene: _humanoid_sets()),
 )
 
 
