@@ -340,6 +340,23 @@ class Inspect(unittest.TestCase):
         self.assertTrue(hasattr(bpy.types, 'KHR_PT_inspect'))
         self.assertFalse(bpy.context.window_manager.khr_debug.overlay)
 
+    def test_narrow_sidebar_stacks_columns_and_wraps_text(self):
+        rich_scene()
+        prefs().khr_character_debug_ui = True
+        inspect.LAYOUT_OVERRIDE.update(chars=42, wide=False)
+        try:
+            texts = draw_all(self, bpy.context)
+        finally:
+            inspect.LAYOUT_OVERRIDE.clear()
+        self.assertIn('Marks the file as a character: a listing,', texts)
+        self.assertIn('never an object (CH:37)', texts)
+        policy = [t for t in texts if 'aspect-ratio handling' in t or t.startswith("S40: a hint camera's")]
+        self.assertTrue(policy)
+        self.assertTrue(all(len(t) <= 42 for t in policy), policy)
+        self.assertNotIn('FILE (predicted)', texts[texts.index('Marks the file as a character: a listing,'):])
+        wide = draw_all(self, bpy.context)
+        self.assertIn('Marks the file as a character: a listing, never an object (CH:37)', wide)
+
     def test_panels_draw_empty_scene_with_next_steps(self):
         prefs().khr_character_debug_ui = True
         texts = ' '.join(draw_all(self, bpy.context))

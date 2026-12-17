@@ -23,6 +23,7 @@ import json
 import os
 import shutil
 import tempfile
+import textwrap
 
 import bpy
 
@@ -133,9 +134,10 @@ def predict(scene):
                      'customRole': h.role.strip() not in hint_rules.STANDARD_CAMERA_ROLES
                      and not hint_rules.VENDOR_VALUE.match(h.role.strip())})
     looks = [{'object': ob.name, 'hint': ob.khr_hints.lookat.hint} for ob in objects if ob.khr_hints.lookat.enabled]
-    nvh = [{'object': ob.name, 'roles': ob.khr_hints.visibility.roles, 'label': ob.khr_hints.visibility.label}
-           for ob in objects if ob.khr_hints.visibility.enabled]
-    pvh = [{'material': m.name, 'roles': m.khr_primitive_hint.roles, 'label': m.khr_primitive_hint.label,
+    nvh = [{'object': ob.name, 'roles': hint_rules._roles(ob.khr_hints.visibility.roles),
+            'label': ob.khr_hints.visibility.label} for ob in objects if ob.khr_hints.visibility.enabled]
+    pvh = [{'material': m.name, 'roles': hint_rules._roles(m.khr_primitive_hint.roles),
+            'label': m.khr_primitive_hint.label,
             'meshes': sum(1 for ob in objects if ob.type == 'MESH' and m.name in ob.data.materials)}
            for m in bpy.data.materials if m.khr_primitive_hint.enabled]
     return {'designation': {'listed': True, 'required': False}, 'expressions': expressions, 'mappings': mappings,
@@ -263,6 +265,34 @@ def _file_word(scene):
     return 'FILE (written {})'.format(p['time']) if p else 'FILE (predicted)'
 
 
+# Sidebar width: three columns when there is room, otherwise one stacked block per row with the FILE and
+# POLICY values indented under the BLENDER value; long sentences are wrapped (labels never wrap by themselves).
+WIDE_PX = 440
+LAYOUT_OVERRIDE = {}  # tests: {'chars': n, 'wide': bool}
+_LAYOUT = {'chars': 200, 'wide': True}
+
+
+def _measure(context):
+    region = getattr(context, 'region', None)
+    if LAYOUT_OVERRIDE:
+        _LAYOUT.update(LAYOUT_OVERRIDE)
+    elif region is None or region.width <= 1:
+        _LAYOUT.update(chars=200, wide=True)
+    else:
+        scale = context.preferences.system.ui_scale
+        _LAYOUT.update(chars=max(20, int((region.width - 30 * scale) / (6.5 * scale))),
+                       wide=region.width >= WIDE_PX * scale)
+
+
+def _wrap(layout, text, icon='NONE', active=True, alert=False):
+    width = _LAYOUT['chars'] - (3 if icon != 'NONE' else 0)
+    col = layout.column(align=True)
+    col.active = active
+    col.alert = alert
+    for i, line in enumerate(textwrap.wrap(text, width) or ['']):
+        col.label(text=line, icon=icon if i == 0 else ('BLANK1' if icon != 'NONE' else 'NONE'))
+
+
 def _columns(layout):
     split = layout.split(factor=0.34, align=True)
     left = split.column(align=True)
@@ -271,38 +301,49 @@ def _columns(layout):
 
 
 def _header(layout, scene):
-    a, b, c = _columns(layout)
+    if _LAYOUT['wide']:
+        a, b, c = _columns(layout)
+        file_word = _file_word(scene)
+    else:
+        row = layout.row()
+        a, b, c = row, row, row
+        file_word = 'FILE'
     a.label(text='BLENDER', icon='BLENDER')
-    b.label(text=_file_word(scene), icon='FILE_BLANK')
+    b.label(text=file_word, icon='FILE_BLANK')
     c.label(text='POLICY', icon='PREFERENCES')
 
 
 def _row(layout, blender, file, policy_text='', blender_icon='NONE', file_icon='NONE', policy_icon='NONE'):
-    a, b, c = _columns(layout)
-    a.label(text=blender, icon=blender_icon)
-    b.label(text=file, icon=file_icon)
-    c.label(text=policy_text, icon=policy_icon)
+    if _LAYOUT['wide']:
+        a, b, c = _columns(layout)
+        a.label(text=blender, icon=blender_icon)
+        b.label(text=file, icon=file_icon)
+        c.label(text=policy_text, icon=policy_icon)
+        return
+    col = layout.column(align=True)
+    if blender:
+        col.label(text=blender, icon=blender_icon)
+    for text, icon in ((file, file_icon if file_icon != 'NONE' else 'FILE_BLANK'),
+                       (policy_text, policy_icon if policy_icon != 'NONE' else 'PREFERENCES')):
+        if text:
+            split = col.split(factor=0.08, align=True)
+            split.label(text='')
+            split.label(text=text, icon=icon)
 
 
 def _what(layout, text):
-    row = layout.row()
-    row.active = False
-    row.label(text=text)
+    _wrap(layout, text, active=False)
 
 
 def _empty(layout, text, hint):
     box = layout.box()
     box.label(text=text, icon='INFO')
-    row = box.row()
-    row.active = False
-    row.label(text=hint)
+    _wrap(box, hint, active=False)
     return box
 
 
 def _problem(layout, text, spec=False):
-    row = layout.row()
-    row.alert = spec
-    row.label(text=text, icon='CANCEL' if spec else 'ERROR')
+    _wrap(layout, text, icon='CANCEL' if spec else 'ERROR', alert=spec)
 
 
 def _written(scene, section):
@@ -336,6 +377,7 @@ class KHR_PT_inspect(bpy.types.Panel):
     bl_category = CATEGORY
 
     def draw(self, context):
+        _measure(context)
         invalidate()
         layout = self.layout
         scene = context.scene
@@ -375,6 +417,7 @@ class KHR_PT_inspect_designation(_Section, bpy.types.Panel):
     bl_options = set()
 
     def draw(self, context):
+        _measure(context)
         layout = self.layout
         scene = context.scene
         _what(layout, 'Marks the file as a character: a listing, never an object (CH:37)')
@@ -420,6 +463,7 @@ class KHR_PT_inspect_expressions(_Section, bpy.types.Panel):
         return len(context.scene.khr_character.expressions)
 
     def draw(self, context):
+        _measure(context)
         layout = self.layout
         scene = context.scene
         sc = scene.khr_character
@@ -456,10 +500,18 @@ class KHR_PT_inspect_expressions(_Section, bpy.types.Panel):
             file_rows = ['not exported']
         policy_rows = (['T = 1 s for shape keys', 'placed after clips'] if e.source == 'SHAPE_KEYS'
                        else ['allow-lists filter channels', 'placed after clips'])
-        for i in range(max(len(sources), len(file_rows), len(policy_rows))):
-            _row(box, (['{} ({})'.format(e.source.replace('_', ' ').lower(), sources[0])] + sources[1:])[i]
-                 if i < len(sources) else '', file_rows[i] if i < len(file_rows) else '',
-                 policy_rows[i] if i < len(policy_rows) else '')
+        sources = ['{} ({})'.format(e.source.replace('_', ' ').lower(), sources[0])] + sources[1:]
+        if _LAYOUT['wide']:
+            for i in range(max(len(sources), len(file_rows), len(policy_rows))):
+                _row(box, sources[i] if i < len(sources) else '', file_rows[i] if i < len(file_rows) else '',
+                     policy_rows[i] if i < len(policy_rows) else '')
+        else:  # stacked: each class as one block
+            for text in sources:
+                _row(box, text, '')
+            for text in file_rows:
+                _row(box, '', text)
+            for text in policy_rows:
+                _row(box, '', '', text)
         for problem in (predicted or {}).get('problems', []):
             _problem(box, problem)
 
@@ -472,6 +524,7 @@ class KHR_PT_inspect_mapping(_Section, bpy.types.Panel):
         return len(context.scene.khr_character.mapping_sets)
 
     def draw(self, context):
+        _measure(context)
         layout = self.layout
         scene = context.scene
         sc = scene.khr_character
@@ -503,6 +556,7 @@ class KHR_PT_inspect_skeleton(_Section, bpy.types.Panel):
                    for s in ob.khr_skeleton_mapping.sets)
 
     def draw(self, context):
+        _measure(context)
         layout = self.layout
         scene = context.scene
         _what(layout, 'Role → bone associations; set selection is host-defined (SK:45)')
@@ -520,7 +574,7 @@ class KHR_PT_inspect_skeleton(_Section, bpy.types.Panel):
             if s['vocabulary']:
                 ok = sum(1 for r in s['roles'] if r['status'] != 'unknown role')
                 box.progress(factor=ok / s['vocabulary'], type='BAR',
-                             text='{} mapped / {} in {} (POLICY: vocabulary)'.format(ok, s['vocabulary'], s['set']))
+                             text='{} / {} roles of {} (POLICY)'.format(ok, s['vocabulary'], s['set']))
             for role in s['missingRequired']:
                 box.label(text='required by the vocabulary, unmapped: ' + role, icon='PREFERENCES')
             header, body = box.panel('KHR_PT_inspect_roles_{}_{}'.format(s['armature'], s['set']),
@@ -537,6 +591,12 @@ class KHR_PT_inspect_skeleton(_Section, bpy.types.Panel):
                 if r['status'] == 'no such bone':
                     _problem(body, '{}: bone "{}" not found'.format(r['role'], r['bone']))
                     continue
+                if not _LAYOUT['wide']:
+                    split = body.split(factor=0.7, align=True)
+                    split.label(text='{} → {}'.format(r['role'], r['bone']),
+                                icon='PREFERENCES' if r['status'] == 'non-deform' else 'BONE_DATA')
+                    split.label(text='#{}'.format(w['node']) if w else '', icon='FILE_BLANK' if w else 'NONE')
+                    continue
                 _row(body, '{} → {}'.format(r['role'], r['bone']),
                      'node #{}'.format(w['node']) if w else 'node', 'kept (non-deform)' if r['status'] ==
                      'non-deform' else '', 'BONE_DATA', 'FILE_BLANK', 'PREFERENCES' if r['status'] == 'non-deform'
@@ -551,6 +611,7 @@ class KHR_PT_inspect_reference_poses(_Section, bpy.types.Panel):
         return len(reference_pose.flagged_actions())
 
     def draw(self, context):
+        _measure(context)
         layout = self.layout
         scene = context.scene
         _what(layout, 'Tagged animations; tagging changes no playback (RP)')
@@ -582,6 +643,7 @@ class KHR_PT_inspect_hints(_Section, bpy.types.Panel):
                                        'primitiveVisibilityHints'))
 
     def draw(self, context):
+        _measure(context)
         layout = self.layout
         scene = context.scene
         p = cached(scene)
@@ -617,10 +679,12 @@ class KHR_PT_inspect_hints(_Section, bpy.types.Panel):
             _row(layout, x['object'], 'look-at target' + (' "{}"'.format(x['hint']) if x['hint'] else ''), '',
                  'EMPTY_AXIS', 'FILE_BLANK')
         for x in p['nodeVisibilityHints']:
-            _row(layout, x['object'], x['label'] or x['object'], x['roles'], 'HIDE_OFF', 'FILE_BLANK')
+            _row(layout, x['object'], '{} · {}'.format(x['label'] or x['object'], ', '.join(x['roles'])), '',
+                 'HIDE_OFF', 'FILE_BLANK')
         for x in p['primitiveVisibilityHints']:
-            _row(layout, 'material ' + x['material'], (x['label'] or x['roles']) + ' · {} mesh(es)'.format(x['meshes']),
-                 'every primitive of the material', 'MATERIAL', 'FILE_BLANK', 'PREFERENCES')
+            _row(layout, 'material ' + x['material'], '{} · {} mesh(es)'.format(
+                x['label'] or ', '.join(x['roles']), x['meshes']), 'every primitive of the material', 'MATERIAL',
+                'FILE_BLANK', 'PREFERENCES')
         row = layout.row()
         row.active = False
         row.label(text='HOST-DEFINED: framing, aspect, transitions (CAM:25, CAM:131)', icon='INFO')
@@ -634,6 +698,7 @@ class KHR_PT_inspect_policy(_Section, bpy.types.Panel):
         return sum(1 for x in policy.entries(context.scene) if x['value'])
 
     def draw(self, context):
+        _measure(context)
         from . import khr_debug_style as style
         layout = self.layout
         scene = context.scene
@@ -651,13 +716,10 @@ class KHR_PT_inspect_policy(_Section, bpy.types.Panel):
                     _problem(body, '{}: {}'.format(x['key'], x['text']), spec=bool(x.get('violation')))
         for x in policy.entries(scene):
             col = layout.column(align=True)
-            row = col.row()
-            row.label(text=x['text'], icon='PREFERENCES')
-            sub = col.row()
-            sub.active = False
+            _wrap(col, x['text'], icon='PREFERENCES')
             affects = {True: 'affects this scene', False: 'not used here', None: 'authoring operator'}[x['value']]
-            sub.label(text='{}{} · {}'.format(style.short_ref(x['specRef']) + ' ' if x.get('specRef') else '',
-                                              x['specText'], affects))
+            _wrap(col, '{}{} · {}'.format(style.short_ref(x['specRef']) + ' ' if x.get('specRef') else '',
+                                          x['specText'], affects), icon='BLANK1', active=False)
 
 
 classes = (
