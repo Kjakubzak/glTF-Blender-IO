@@ -56,7 +56,8 @@ def cached(scene):
 
 
 def preview(scene):
-    """The last preview export of a scene: {'time', 'path', 'summary'} (summary is the X-1 report), or None."""
+    """The last preview export of a scene: {'time', 'path', 'summary', 'cameras'} (summary is the X-1 report;
+    cameras is the export_cameras setting it ran with), or None."""
     return _PREVIEWS.get(scene.name)
 
 
@@ -251,7 +252,8 @@ class KHR_OT_inspect_preview(bpy.types.Operator):
         if restore_failure:
             _LAST_ERROR[:] = [restore_failure]
             self.report({'WARNING'}, 'Preview export written, but it ' + restore_failure)
-        _PREVIEWS[scene.name] = {'time': summary['file']['writtenAt'], 'path': path, 'summary': summary}
+        _PREVIEWS[scene.name] = {'time': summary['file']['writtenAt'], 'path': path, 'summary': summary,
+                                 'cameras': bool(kwargs.get('export_cameras', False))}
         invalidate()
         failed = sum(1 for x in summary['events'] if x.get('severity') == 'error')
         self.report({'WARNING'} if failed else {'INFO'},
@@ -412,6 +414,8 @@ class KHR_PT_inspect(bpy.types.Panel):
             events = p['summary']['events']
             failed = sum(1 for x in events if x.get('severity') == 'error')
             sub.label(text='{} exporter events · {} failed rules'.format(len(events), failed))
+            if not p['cameras'] and cached(scene)['cameraHints']:
+                _wrap(col, 'Camera hints not written: cameras are off in the export settings', icon='ERROR')
         else:
             sub.label(text='Predicted from authoring data; run a preview export for the written file')
         header, body = layout.panel('KHR_PT_inspect_legend', default_closed=True)
