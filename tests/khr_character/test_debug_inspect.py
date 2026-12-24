@@ -238,7 +238,32 @@ class Inspect(unittest.TestCase):
         last.export_cameras = True
         self.assertIn(note, draw_all(self, bpy.context))
         self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        self.assertNotEqual(inspect.preview(bpy.context.scene)['summary']['cameraHints']['items'], [])
         self.assertNotIn(note, draw_all(self, bpy.context))
+
+    def test_camera_hint_added_after_the_preview_is_not_blamed_on_the_setting(self):
+        rich_scene()
+        prefs().khr_character_debug_ui = True
+        note = 'Camera hints not written: cameras are off in the export settings'
+        cams = [ob for ob in bpy.context.scene.objects if ob.khr_hints.camera.enabled]
+        self.assertTrue(cams)
+        for ob in cams:
+            ob.khr_hints.camera.enabled = False
+        bpy.context.scene.pop('glTF2ExportSettings', None)
+        bpy.context.window_manager.operator_properties_last('export_scene.gltf').export_cameras = False
+        self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        cams[0].khr_hints.camera.enabled = True
+        self.assertNotIn(note, draw_all(self, bpy.context))
+
+    def test_saved_settings_without_cameras_still_explain_missing_hints(self):
+        rich_scene()
+        prefs().khr_character_debug_ui = True
+        note = 'Camera hints not written: cameras are off in the export settings'
+        bpy.context.window_manager.operator_properties_last('export_scene.gltf').export_cameras = True
+        bpy.context.scene['glTF2ExportSettings'] = {'export_yup': True}
+        self.assertEqual(bpy.ops.khr_character.inspect_preview(), {'FINISHED'})
+        self.assertEqual(inspect.preview(bpy.context.scene)['summary']['cameraHints']['items'], [])
+        self.assertIn(note, draw_all(self, bpy.context))
 
     def test_dropped_role_is_a_blender_warning_not_red(self):
         rig = rich_scene()
