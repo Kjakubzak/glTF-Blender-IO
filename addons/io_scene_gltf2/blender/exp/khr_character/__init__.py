@@ -35,6 +35,7 @@ class ExportContext:
         self.strict = export_settings.get('gltf_khr_strict', True)
         self.errors = []
         self.warnings = []
+        self.events = []         # X-1 entries for the export report (export_khr_report)
         self.object_nodes = {}   # object name -> gltf2_io.Node
         self.bone_nodes = {}     # (armature object name, bone name) -> gltf2_io.Node
         self.declared = []       # extension names to list in extensionsUsed
@@ -45,11 +46,29 @@ class ExportContext:
     def scene_data(self):
         return bpy.context.scene.khr_character
 
-    def error(self, rule, message):
-        self.errors.append('{}: {}'.format(rule, message))
+    def event(self, layer, key, text, spec_ref=None, **fields):
+        """Record an exporter transform or check for the report. layer is 'derived' (done by Blender) or
+        'policy' (a choice of this exporter); spec_ref is '<extension>:<line>' at the cited spec revision."""
+        entry = {'layer': layer, 'tool': 'blender', 'key': key, 'text': text}
+        if spec_ref:
+            entry['specRef'] = spec_ref
+        entry.update(fields)
+        self.events.append(entry)
+        return entry
 
-    def warning(self, message):
+    def error(self, rule, message, spec_ref=None, layer='derived', violation=False):
+        """A failed rule: this exporter refusing data (layer 'derived') or one of its own rules (layer 'policy').
+        spec_ref cites the spec line behind the rule. violation is True only when the data in the written file
+        breaks that spec MUST (shown red); data the exporter drops leaves a compliant file."""
+        self.errors.append('{}: {}'.format(rule, message))
+        fields = {'severity': 'error'}
+        if violation:
+            fields['violation'] = True
+        self.event(layer, rule, message, spec_ref, **fields)
+
+    def warning(self, message, key='warning', spec_ref=None, layer='derived', **fields):
         self.warnings.append(message)
+        self.event(layer, key, message, spec_ref, severity='warning', **fields)
 
     def declare(self, name):
         if name not in self.declared:
@@ -183,6 +202,17 @@ class KhrCharacterExportExtension:
     def post_export_hook(self, export_settings):
         if self.ctx is not None:
             self._run('restore')
+            if export_settings.get('gltf_khr_report') and os.path.isfile(export_settings.get('gltf_filepath', '')):
+                from .debug import report
+                path = export_settings['gltf_filepath']
+                try:  # the file is already written; a report failure must not fail or abort the export
+                    report.clear(path)
+                    report.write(report.build(self.ctx, path), path)
+                    report.last_error = None
+                except Exception as e:
+                    report.last_error = '{}: {}'.format(type(e).__name__, e)
+                    export_settings['log'].warning('KHR_character: the semantic report was not written: ' +
+                                                   report.last_error)
 
     def gather_gltf_extensions_hook(self, gltf, export_settings):
         self.ctx.gltf = gltf
@@ -195,6 +225,20 @@ class KhrCharacterExportExtension:
             export_settings['log'].warning('KHR_character: ' + message)
         self._raise_if_errors('validation')
 
+    def _write_failure_report(self, stage):
+        """With export_khr_report, explain an aborted export: a report of what was known, and no glTF file."""
+        settings = self.ctx.settings
+        if not settings.get('gltf_khr_report') or not settings.get('gltf_filepath'):
+            return
+        from .debug import report
+        try:
+            report.clear(settings['gltf_filepath'])
+            report.write(report.build_failed(self.ctx, settings['gltf_filepath'], stage), settings['gltf_filepath'])
+            report.last_error = None
+        except Exception as e:
+            report.last_error = '{}: {}'.format(type(e).__name__, e)
+            settings['log'].warning('KHR_character: the semantic report was not written: ' + report.last_error)
+
     def _raise_if_errors(self, stage):
         if not self.ctx.errors:
             return
@@ -202,5 +246,6 @@ class KhrCharacterExportExtension:
         errors, self.ctx.errors = self.ctx.errors, []
         text = 'KHR_character {} failed: {}'.format(stage, '; '.join(errors))
         if self.is_critical:
+            self._write_failure_report(stage)
             raise ValidationError(text)
         self.ctx.settings['log'].warning(text)

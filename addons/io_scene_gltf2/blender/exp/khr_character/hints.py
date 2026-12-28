@@ -64,7 +64,8 @@ def _check_aspect(ctx, ob):
     if abs(aspect - render) > ASPECT_TOLERANCE:
         ctx.error('hint-aspect', 'hint camera {} has source aspect {:.4g} but scene {} renders at {:.4g} ({}x{}); '
                   'set the scene resolution to the hint aspect'.format(
-                      ob.name, aspect, scene.name, render, scene.render.resolution_x, scene.render.resolution_y))
+                      ob.name, aspect, scene.name, render, scene.render.resolution_x, scene.render.resolution_y),
+                  layer='policy')
 
 
 def _set(node, name, data):
@@ -78,19 +79,25 @@ def node(ctx, node, ob):
     hints = ob.khr_hints
     if hints.camera.enabled:
         if ob.type != 'CAMERA':
-            ctx.warning('{}: camera hint on a {} object is ignored'.format(ob.name, ob.type.lower()))
+            ctx.warning('{}: camera hint on a {} object is ignored'.format(ob.name, ob.type.lower()),
+                        key='camera-hint-ignored', subject=ob.name)
         else:
             _check_aspect(ctx, ob)
             role = hints.camera.role.strip()
             if not role:
                 ctx.error('camera-hint', '{}: empty role'.format(ob.name))
             elif role not in STANDARD_CAMERA_ROLES and not VENDOR_VALUE.match(role):
-                ctx.warning('{}: camera role "{}" is neither standard nor vendor-qualified'.format(ob.name, role))
+                ctx.warning('{}: camera role "{}" is neither standard nor vendor-qualified'.format(ob.name, role),
+                            key='custom-camera-role', layer='policy', spec_ref=khr.CAMERA_HINT + ':113',
+                            subject=ob.name)
             data = {'role': role}
             if node.camera is not None:
                 data['camera'] = node.camera
                 if not hints.camera.keep_core_camera:
                     node.camera = None
+                    ctx.event('derived', 'camera-moved', '{}: camera moved from node.camera into the hint\'s '
+                              'advisory camera (no core camera instance)'.format(ob.name),
+                              khr.CAMERA_HINT + ':60', subject=ob.name)
             if hints.camera.label:
                 data['label'] = hints.camera.label
             _set(node, khr.CAMERA_HINT, data)
@@ -135,7 +142,7 @@ def gltf(ctx, scenes, animations):
     values = sorted(set(round(a, 6) for _n, a in aspects))
     if values and values[-1] - values[0] > ASPECT_TOLERANCE:
         ctx.error('hint-aspect', 'exported hint cameras have mixed source aspects: {}'.format(
-            ', '.join('{} {:.4g}'.format(n, a) for n, a in sorted(set(aspects)))))
+            ', '.join('{} {:.4g}'.format(n, a) for n, a in sorted(set(aspects)))), layer='policy')
     for camera_name, data, target, bone in getattr(ctx, 'pending_targets', []):
         if bone:
             node = ctx.bone_nodes.get((target, bone))
@@ -144,7 +151,8 @@ def gltf(ctx, scenes, animations):
             else:
                 data['targetNode'] = node
         elif target == camera_name:
-            ctx.error('camera-hint', '{}: targetNode must be a different node'.format(camera_name))
+            ctx.error('camera-hint', '{}: targetNode must be a different node (CAM:68)'.format(camera_name),
+                      spec_ref=khr.CAMERA_HINT + ':68')
         elif target in ctx.object_nodes:
             data['targetNode'] = ctx.object_nodes[target]
         else:
@@ -156,6 +164,7 @@ def validate(ctx, gltf_root):
         hint = ob.khr_hints.camera
         if ob.type == 'CAMERA' and hint.enabled and ob.name not in ctx.object_nodes:
             ctx.warning('camera hint on {} not exported (export_cameras is off or the camera is filtered '
-                        'out)'.format(ob.name))
+                        'out)'.format(ob.name), key='camera-hint-not-exported', subject=ob.name)
         if ob.type == 'CAMERA' and hint.enabled and hint.keep_core_camera and ob.name in ctx.object_nodes:
-            ctx.warning('{}: hint camera kept on node.camera (keep_core_camera)'.format(ob.name))
+            ctx.warning('{}: hint camera kept on node.camera (keep_core_camera)'.format(ob.name),
+                        key='camera-kept', spec_ref=khr.CAMERA_HINT + ':62', subject=ob.name)
