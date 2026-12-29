@@ -314,8 +314,8 @@ def _policy_tab(r):
              {True: '<span class="yes">yes</span>', False: _absent('no'), None: _absent('authoring')}[p['value']]]
             for p in r['policy']]
     rules = _table(['Class', 'Rule', 'Applied in', 'What the spec says', 'Affects this scene'], rows, '')
-    return (_section('Checks', 'Failed rules and warnings: red only for a broken spec MUST (with its line); '
-                     'orange for a rule of this exporter; purple when Blender refused the data.', body, len(checks)) +
+    return (_section('Checks', 'Failed rules and warnings. Red shows only when the file does not obey a spec MUST, with its line. '
+                     'Orange shows a rule of this exporter. Purple shows that Blender refused the data.', body, len(checks)) +
             _section('Applied in this export', 'Exporter choices recorded while writing this file.', body_applied,
                      len(applied)) +
             _section('Exporter policy', 'Choices this exporter makes that the spec does not require.', rules,
