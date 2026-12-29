@@ -9,9 +9,9 @@ Tools that show, for a KHR_character export, three different things side by side
 - **what this exporter chose** (`POLICY`, orange): rules the spec does not require, each with the spec line
   that leaves the choice open.
 
-Red (`✖ SPEC KEY:line`) is used only for a broken spec MUST, with its line. A purple `⚠ BLENDER` is Blender
+Red (`✖ SPEC KEY:line`) shows only when the file does not obey a spec MUST, with its line. A purple `⚠ BLENDER` is Blender
 refusing or warning about the data. Grey `HOST-DEFINED` marks what the spec leaves to the application. The
-words carry the meaning; colour is a second cue. Spec lines are cited as `KEY:line` at revision `d854c22f`
+word gives the meaning. The colour gives the same information again. Spec lines are cited as `KEY:line` at revision `d854c22f`
 (`CH` KHR_character, `EX` expression, `SU` suppression, `MP` mapping, `SK` skeleton mapping, `RP` reference
 pose, `CAM` camera hint, `LA` look-at target, `NVH` node visibility hint, `PVH` primitive visibility hint).
 
@@ -50,7 +50,7 @@ affected: Blender shows a warning, and no partial or stale sidecar is left (both
   file's own spec issues.
 - **Exporter transforms.** One row per thing Blender did on the way to the file (`BLENDER`), for example a
   camera moved into its hint or `threshold dropped (SU:94)`, and the Blender state that shaped the export.
-- **Policy and checks.** Failed rules and warnings (red only for a broken spec MUST in the written file, orange
+- **Policy and checks.** Failed rules and warnings (red only when the written file does not obey a spec MUST, orange
   for this exporter's rules, purple when Blender refused data), the exporter choices applied in this export,
   and the exporter's policy table with the spec line that leaves each choice open.
 

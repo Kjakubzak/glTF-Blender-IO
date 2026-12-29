@@ -63,7 +63,7 @@ def legend(cls, tool=TOOL):
         return TOKENS['toolLegends'][tool]
     if cls == 'policy':
         return TOKENS['policyLegends'][tool]
-    return CLASSES[cls]['legend'].replace('{tool}', 'Blender').replace('{ref}', 'the cited spec line')
+    return CLASSES[cls]['legend'].replace('{tool}', 'Blender').replace(' ({ref})', '')
 
 
 def srgb(hex_colour, alpha=1.0):

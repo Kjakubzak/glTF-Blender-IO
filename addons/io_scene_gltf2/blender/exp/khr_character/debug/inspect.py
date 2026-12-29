@@ -422,14 +422,14 @@ class KHR_PT_inspect(bpy.types.Panel):
         header, body = layout.panel('KHR_PT_inspect_legend', default_closed=True)
         header.label(text='Legend')
         if body:
-            flow = body.column_flow(columns=2, align=True)
+            flow = body.column(align=True)
             for icon, word, meaning in (('FILE_BLANK', 'FILE', 'In the file'),
                                         ('DRIVER_DISTANCE', 'SPEC-CALC', 'Spec formula of the file'),
                                         ('BLENDER', 'BLENDER', 'Made by Blender'),
                                         ('PREFERENCES', 'POLICY', 'Chosen by this exporter'),
-                                        ('CANCEL', 'SPEC', 'Breaks a spec MUST'),
+                                        ('CANCEL', 'SPEC', 'Does not obey a spec MUST'),
                                         ('ERROR', 'BLENDER', 'Blender says ...'),
-                                        ('INFO', 'HOST-DEFINED', 'Left to the host')):
+                                        ('INFO', 'HOST-DEFINED', 'The host decides')):
                 flow.label(text='{}  {}'.format(word, meaning), icon=icon)
 
 
