@@ -422,7 +422,7 @@ class KHR_PT_inspect(bpy.types.Panel):
         header, body = layout.panel('KHR_PT_inspect_legend', default_closed=True)
         header.label(text='Legend')
         if body:
-            flow = body.column_flow(columns=2, align=True)
+            flow = body.column(align=True)
             for icon, word, meaning in (('FILE_BLANK', 'FILE', 'In the file'),
                                         ('DRIVER_DISTANCE', 'SPEC-CALC', 'Spec formula of the file'),
                                         ('BLENDER', 'BLENDER', 'Made by Blender'),
